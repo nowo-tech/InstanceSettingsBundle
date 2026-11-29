@@ -55,6 +55,9 @@ All notable changes to this project are documented here. The format follows
   values never enter the snapshots. Unchanged shown values are absent. New stateless `Event\SettingsChanges::build()`
   and `RuntimeSettingAdminGuard::isSecret()`. The constructor gains an optional trailing `array $changes = []`;
   existing calls and properties keep working; seed events carry an empty set.
+  Defence in depth (pre-tag audit ZEH): a plain field whose name looks like a secret (`password`, `secret`, `token`,
+  `key`, `dsn`, `credential`) and a URL field whose old or new value carries credentials (`scheme://user:pass@…`) are
+  masked as `{changed: true}` too.
 
 ### Changed
 

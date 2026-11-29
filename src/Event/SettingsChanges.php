@@ -14,6 +14,7 @@ use function is_string;
 use function json_encode;
 use function mb_scrub;
 use function mb_strlen;
+use function preg_match;
 use function strlen;
 
 use const JSON_INVALID_UTF8_SUBSTITUTE;
@@ -34,7 +35,9 @@ use const JSON_UNESCAPED_UNICODE;
  *   JSON; when even the cut entries do not fit the remaining fields are left out and {@see TRUNCATED_KEY} is `true`.
  *
  * A field is masked when its definition is a secret ({@see SettingField::secret()}), when the caller names it in
- * `$masked` (a stored row that still holds a secret, a secret runtime setting) or when it is not defined at all. A field
+ * `$masked` (a stored row that still holds a secret, a secret runtime setting), when it is not defined at all, when its
+ * name looks like a secret ({@see SECRET_NAME_PATTERN}: a plain `smtp_password` defined by mistake) or when it is a URL
+ * field whose old or new value carries credentials (`scheme://user:pass@host`). A field
  * whose presented values are equal is left out. Strings are made storable (`mb_scrub()`), NaN / INF floats become the
  * strings `NaN`, `INF`, `-INF`.
  *
@@ -50,6 +53,15 @@ final readonly class SettingsChanges
 
     /** Reserved key set when fields had to be left out to fit {@see MAX_BYTES}. */
     public const TRUNCATED_KEY = '_truncated';
+
+    /**
+     * Field names masked even when defined as plain (the guard of the common change set): the set is stored as is by
+     * audit logs, so a secret defined without {@see SettingField::secret()} must not land there in clear.
+     */
+    public const SECRET_NAME_PATTERN = '/password|passwd|secret|token|key|dsn|credential/i';
+
+    /** A URL with a user-info part (`scheme://user[:pass]@…`), checked without parsing so a malformed one matches too. */
+    private const URL_CREDENTIALS_PATTERN = '#^\s*[a-z][a-z0-9+.-]*:/*[^/?\#]*@#i';
 
     private const JSON_FLAGS = JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_PRESERVE_ZERO_FRACTION | JSON_INVALID_UTF8_SUBSTITUTE;
 
@@ -69,7 +81,7 @@ final readonly class SettingsChanges
         $entries = [];
         foreach ($changed as $name) {
             $field = $fields[$name] ?? null;
-            if (!$field instanceof SettingField || $field->secret || in_array($name, $masked, true)) {
+            if (!$field instanceof SettingField || $field->secret || in_array($name, $masked, true) || preg_match(self::SECRET_NAME_PATTERN, $name) === 1) {
                 $entries[$name] = ['changed' => true];
 
                 continue;
@@ -77,6 +89,11 @@ final readonly class SettingsChanges
             $from = self::present($before[$name] ?? null);
             $to   = self::present($after[$name] ?? null);
             if ($from === $to) {
+                continue;
+            }
+            if ($field->type === SettingType::Url && (self::hasCredentials($from) || self::hasCredentials($to))) {
+                $entries[$name] = ['changed' => true];
+
                 continue;
             }
             $entries[$name] = $field->type === SettingType::Text || self::isLong($from) || self::isLong($to)
@@ -102,6 +119,11 @@ final readonly class SettingsChanges
         }
 
         return $value;
+    }
+
+    private static function hasCredentials(bool|float|int|string|null $value): bool
+    {
+        return is_string($value) && preg_match(self::URL_CREDENTIALS_PATTERN, $value) === 1;
     }
 
     private static function isLong(bool|float|int|string|null $value): bool

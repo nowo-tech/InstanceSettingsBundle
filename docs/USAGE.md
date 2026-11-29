@@ -526,7 +526,11 @@ field definitions, so a listener never keeps its own list of the secret fields o
 
 A field whose shown value did not change (a default stored explicitly) is absent. A field is also masked when its
 stored row still holds a secret (a field switched from secret to plain in code, or an encrypted value), and when it is
-registered as a secret runtime setting (its value may come from the environment). Secret values never enter the
+registered as a secret runtime setting (its value may come from the environment). As a guard (the same rule as the common
+change set), a plain field whose name contains `password`, `passwd`, `secret`, `token`, `key`, `dsn` or `credential`
+(`SettingsChanges::SECRET_NAME_PATTERN`) is masked too, and so is a URL field whose old or new value carries
+credentials (`https://user:pass@host`): define real secrets with `SettingField::secret()`. Plain values (an address, a
+contact e-mail) are stored in the audit log as they are; erase them through the audit log's own redaction. Secret values never enter the
 snapshots the set is built from; the before values are the rows the save already reads under its lock (no extra
 query). Events built without a save (seeds) carry an empty `changes`.
 

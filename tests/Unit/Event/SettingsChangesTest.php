@@ -10,6 +10,9 @@ use Nowo\InstanceSettingsBundle\Section\SettingField;
 use PHPUnit\Framework\TestCase;
 use ReflectionClass;
 
+use function array_fill_keys;
+use function array_keys;
+use function array_slice;
 use function json_encode;
 use function sprintf;
 use function str_repeat;
@@ -63,6 +66,46 @@ final class SettingsChangesTest extends TestCase
         foreach (['old-token', 'new-token', 'h1', 'h2', 'u1', 'u2'] as $value) {
             self::assertStringNotContainsString($value, $json);
         }
+    }
+
+    public function testPlainFieldsWithASecretLikeNameAreMasked(): void
+    {
+        $fields = [
+            'smtp_password' => SettingField::string('smtp_password'),
+            'maps_api_key'  => SettingField::string('maps_api_key'),
+            'mailer_dsn'    => SettingField::string('mailer_dsn'),
+            'access_token'  => SettingField::string('access_token'),
+            'client_secret' => SettingField::string('client_secret'),
+            'credentials'   => SettingField::string('credentials'),
+            'company_name'  => SettingField::string('company_name'),
+        ];
+        $names   = array_keys($fields);
+        $before  = array_fill_keys($names, 'old-value');
+        $after   = array_fill_keys($names, 'new-value');
+        $changes = SettingsChanges::build($fields, $names, $before, $after);
+
+        self::assertSame(['from' => 'old-value', 'to' => 'new-value'], $changes['company_name']);
+        unset($changes['company_name']);
+        self::assertSame(array_fill_keys(array_slice($names, 0, 6), ['changed' => true]), $changes);
+    }
+
+    public function testAUrlWithCredentialsIsMasked(): void
+    {
+        $fields = ['hook' => SettingField::url('hook')];
+        $build  = static fn (?string $from, ?string $to): array => SettingsChanges::build($fields, ['hook'], ['hook' => $from], ['hook' => $to]);
+
+        self::assertSame(['hook' => ['changed' => true]], $build(null, 'https://user:pa55@hooks.example.test/x'));
+        self::assertSame(['hook' => ['changed' => true]], $build('ftp://user@files.example.test', 'https://files.example.test'));
+        self::assertSame(['hook' => ['changed' => true]], $build('https://a:b@c@broken', null));
+        self::assertSame(
+            ['hook' => ['from' => 'https://example.test/?mail=a@b.test', 'to' => 'https://example.test/x@y']],
+            $build('https://example.test/?mail=a@b.test', 'https://example.test/x@y'),
+        );
+        // Only URL fields: an e-mail is a plain value.
+        self::assertSame(
+            ['mail' => ['from' => 'a@b.test', 'to' => 'c@d.test']],
+            SettingsChanges::build(['mail' => SettingField::email('mail')], ['mail'], ['mail' => 'a@b.test'], ['mail' => 'c@d.test']),
+        );
     }
 
     public function testAStringOverTheLimitIsShownAsLengths(): void

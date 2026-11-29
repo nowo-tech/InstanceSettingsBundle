@@ -50,7 +50,9 @@ working; `changes` is an extra trailing optional argument (empty by default).
 - **FR-004** Masked (`{changed: true}`) whenever the value could be a secret: the field definition is a secret, the
   stored row held a secret before the save (a field switched from secret to plain, an encrypted value), the field is a
   registered secret runtime setting (env-backed, `RuntimeSettingAdminGuard::isSecret()`), or the field is unknown.
-  A masked value never enters the before / after snapshots.
+  A masked value never enters the before / after snapshots. Guard (audit ZEH): a plain field whose name matches
+  `password|passwd|secret|token|key|dsn|credential` (case-insensitive) and a URL field whose old or new value has a
+  user-info part (`scheme://user[:pass]@…`) are masked as well.
 - **FR-005** No extra query: the before values come from the rows the save reads under its section lock; the after
   values from the normalized values of the same save.
 - **FR-006** Worker mode (REQ-RUNTIME-003): `SettingsChanges` is static with no properties; `InstanceSettings` gains
