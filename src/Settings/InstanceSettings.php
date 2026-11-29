@@ -9,6 +9,7 @@ use LogicException;
 use Nowo\InstanceSettingsBundle\Entity\SettingValue;
 use Nowo\InstanceSettingsBundle\Event\AfterCommitEventDispatcher;
 use Nowo\InstanceSettingsBundle\Event\SettingsChangedEvent;
+use Nowo\InstanceSettingsBundle\Event\SettingsChanges;
 use Nowo\InstanceSettingsBundle\EventListener\WorkerBoundaryResetListener;
 use Nowo\InstanceSettingsBundle\Exception\InvalidSettingValueException;
 use Nowo\InstanceSettingsBundle\Exception\SettingsConflictException;
@@ -372,7 +373,7 @@ final class InstanceSettings implements InstanceSettingsInterface, SnapshotSetti
         if ($written === null) {
             return [];
         }
-        [$changed, $secrets, $fileChanges, $newImages, $expiryChanges] = $written;
+        [$changed, $secrets, $fileChanges, $newImages, $expiryChanges, $changes] = $written;
 
         $saved   = [...$changed, ...array_map(SettingField::expiryKey(...), array_keys($expiryChanges))];
         $context = [
@@ -391,7 +392,7 @@ final class InstanceSettings implements InstanceSettingsInterface, SnapshotSetti
         });
         if ($changed !== []) {
             // A date-only change is not a settings change: the event keeps listing field names only (1.17).
-            $this->dispatcher?->dispatch(new SettingsChangedEvent($section, $changed, $secrets, $origin, $fileChanges));
+            $this->dispatcher?->dispatch(new SettingsChangedEvent($section, $changed, $secrets, $origin, $fileChanges, $changes));
         }
 
         return $saved;
@@ -399,7 +400,8 @@ final class InstanceSettings implements InstanceSettingsInterface, SnapshotSetti
 
     /**
      * The locked part of a save, inside the unit of work: null when nothing changed, else the changed fields, the changed
-     * secrets, the file changes, the new images and the expiry date changes.
+     * secrets, the file changes, the new images, the expiry date changes and the change set (1.25, built from the rows
+     * read under the lock: no extra query).
      *
      * @param array<string, SettingField> $fields
      * @param array<array-key, mixed> $values submitted values (after the section filter)
@@ -411,7 +413,7 @@ final class InstanceSettings implements InstanceSettingsInterface, SnapshotSetti
      * @throws InvalidSettingValueException
      * @throws SettingsConflictException
      *
-     * @return array{0: list<string>, 1: list<string>, 2: array<string, array{old: string|null, new: string|null}>, 3: array<string, ProcessedImage|null>, 4: array<string, DateTimeImmutable|null>}|null
+     * @return array{0: list<string>, 1: list<string>, 2: array<string, array{old: string|null, new: string|null}>, 3: array<string, ProcessedImage|null>, 4: array<string, DateTimeImmutable|null>, 5: array<string, array<string, bool|float|int|string|null>|true>}|null
      */
     private function writeLocked(string $section, array $fields, array $values, array $normalized, array $imageValues, array $required, array $expiryInput, ?SectionSnapshot $base): ?array
     {
@@ -459,6 +461,13 @@ final class InstanceSettings implements InstanceSettingsInterface, SnapshotSetti
             }
         }
 
+        // 1.25: the rows that hold a secret before the save (a field switched from secret to plain stays masked).
+        $heldSecrets = [];
+        foreach ($existing as $name => $row) {
+            if ($row->getSecretValue() !== null) {
+                $heldSecrets[] = $name;
+            }
+        }
         $save        = [];
         $remove      = [];
         $changed     = [];
@@ -528,7 +537,46 @@ final class InstanceSettings implements InstanceSettingsInterface, SnapshotSetti
         }
         $this->applyChanges($section, $save, $remove, $newImages, $orphans, $now, $expiryChanges);
 
-        return [$changed, $secrets, $fileChanges, $newImages, $expiryChanges];
+        return [$changed, $secrets, $fileChanges, $newImages, $expiryChanges, $this->changeSet($section, $fields, $changed, $current, $normalized, $fileChanges, $heldSecrets)];
+    }
+
+    /**
+     * The change set of a save (1.25, {@see SettingsChanges}): the effective plain values before (read under the lock)
+     * and after (the normalized values, the default for a removed row), the image hashes, and every secret masked: the
+     * secret fields, the rows that held a secret and the secret runtime settings. Never reads a secret.
+     *
+     * @param array<string, SettingField> $fields
+     * @param list<string> $changed
+     * @param array<string, bool|float|int|string|null> $current effective plain values before the save
+     * @param array<string, bool|float|int|string|null> $normalized
+     * @param array<string, array{old: string|null, new: string|null}> $fileChanges
+     * @param list<string> $heldSecrets
+     *
+     * @return array<string, array<string, bool|float|int|string|null>|true>
+     */
+    private function changeSet(string $section, array $fields, array $changed, array $current, array $normalized, array $fileChanges, array $heldSecrets): array
+    {
+        $before = [];
+        $after  = [];
+        $masked = $heldSecrets;
+        foreach ($changed as $name) {
+            if ($fields[$name]->secret || in_array($name, $masked, true) || $this->runtimeSettings?->isSecret($section, $name) === true) {
+                // A secret value never enters the snapshots, not even to be masked.
+                $masked[] = $name;
+
+                continue;
+            }
+            if (array_key_exists($name, $fileChanges)) {
+                $before[$name] = $fileChanges[$name]['old'];
+                $after[$name]  = $fileChanges[$name]['new'];
+
+                continue;
+            }
+            $before[$name] = $current[$name] ?? null;
+            $after[$name]  = $normalized[$name] ?? $fields[$name]->default;
+        }
+
+        return SettingsChanges::build($fields, $changed, $before, $after, $masked);
     }
 
     /**

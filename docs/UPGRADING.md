@@ -3,6 +3,7 @@
 ## Table of contents
 
 - [Unreleased](#unreleased)
+- [To 1.25.0](#to-1250)
 - [To 1.24.0](#to-1240)
 - [To 1.23.1](#to-1231)
 - [To 1.23.0](#to-1230)
@@ -56,6 +57,20 @@
   - [Breaking changes](#breaking-changes)
 
 ## Unreleased
+
+## To 1.25.0
+
+From **1.24.x**:
+
+```bash
+composer update nowo-tech/instance-settings-bundle
+```
+
+- **No action required.** `SettingsChangedEvent` gains a `changes` property (plain fields `{from, to}`, secrets
+  `{changed: true}`, long texts as lengths, 16 KB cap). An audit listener can store it as is instead of keeping its
+  own list of secret fields per section; see [USAGE: The change set](USAGE.md#the-change-set-changes-125).
+- **Constructor**: `SettingsChangedEvent::__construct()` gains an optional trailing `array $changes = []`; existing
+  calls (positional or named) keep working. Events of a seed run carry an empty set.
 
 ## To 1.24.0
 

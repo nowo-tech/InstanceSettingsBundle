@@ -13,6 +13,7 @@
   - [Testing the stored values (1.18)](#testing-the-stored-values-118)
   - [Reading the values in the contributing bundle](#reading-the-values-in-the-contributing-bundle)
   - [Reacting to changes](#reacting-to-changes)
+    - [The change set (`changes`, 1.25)](#the-change-set-changes-125)
   - [Rules for bundle authors](#rules-for-bundle-authors)
   - [Example: mailer section (MailKit)](#example-mailer-section-mailkit)
   - [Example: SMS provider section (SmsKit)](#example-sms-provider-section-smskit)
@@ -496,7 +497,7 @@ final class ConfiguredMailerDsn
 
 ### Reacting to changes
 
-`Nowo\InstanceSettingsBundle\Event\SettingsChangedEvent` is dispatched after a save that changed something (admin form, import, or code). It carries `section`, `changedFields`, `secretFields` and `origin` (`form`, `import`, `api`) — never values.
+`Nowo\InstanceSettingsBundle\Event\SettingsChangedEvent` is dispatched after a save that changed something (admin form, import, or code). It carries `section`, `changedFields`, `secretFields` and `origin` (`form`, `import`, `api`), and since 1.25 the change set `changes` (plain values from / to; secrets only as changed).
 
 Since 1.10 it is dispatched only once the write is **committed**: right after the save when no transaction is open (as before), or after the outermost commit of a transaction you opened around `save()` (or of an import / a seed run inside one) on the bundle's connection. A rollback, of the transaction or of a savepoint that encloses the call, drops it. Since 1.11.1 a committed event is never dispatched from inside the commit (DBAL still reports the transaction there): it goes out at the next point where no transaction is open — the next settings event, a Doctrine `postFlush`, the end of the request / console command / Messenger message, or `SettingsPendingEventsInterface::dispatchPending()` right after your commit — so a listener that writes (an audit row flushed on your manager) commits its own work normally. A listener that throws during such a deferred dispatch is logged (`error`, event and exception class) instead of failing the commit that already happened; an immediate dispatch still propagates the exception.
 
@@ -510,7 +511,36 @@ public function onSettingsChanged(SettingsChangedEvent $event): void
 }
 ```
 
-Use the event for audit logs too (field names only).
+#### The change set (`changes`, 1.25)
+
+Since 1.25 a save also fills `SettingsChangedEvent::$changes`: what changed, as a plain array an audit log can store as
+is (`{field: entry}`, the common change-set shape: no dependency on any audit package). The bundle builds it from the
+field definitions, so a listener never keeps its own list of the secret fields of each section:
+
+| Field | Entry |
+| --- | --- |
+| Plain field | `{"from": …, "to": …}`: the value as the form shows it (the stored value, else the default; a colour lower-cased; an image field as the SHA-256 of its file, `null` for none) |
+| Secret field (`SettingField::secret()`) | `{"changed": true}` only: never the value, a hash or a length |
+| Long text (`SettingField::text()`) or any string over 500 characters | `{"changed": true, "from_len": …, "to_len": …}` (characters; `null` when there was no text) |
+| Field cut by the 16 KB cap | `{"changed": true, "truncated": true}`; fields that do not fit even so are left out and `_truncated` is `true` |
+
+A field whose shown value did not change (a default stored explicitly) is absent. A field is also masked when its
+stored row still holds a secret (a field switched from secret to plain in code, or an encrypted value), and when it is
+registered as a secret runtime setting (its value may come from the environment). Secret values never enter the
+snapshots the set is built from; the before values are the rows the save already reads under its lock (no extra
+query). Events built without a save (seeds) carry an empty `changes`.
+
+```php
+#[AsEventListener]
+public function onSettingsChanged(SettingsChangedEvent $event): void
+{
+    // ['from' => ['from' => 'noreply@example.test', 'to' => 'ops@example.test'], 'dsn' => ['changed' => true]]
+    $this->actionLog->record('settings.changed', $event->section, $event->changes);
+}
+```
+
+`Nowo\InstanceSettingsBundle\Event\SettingsChanges::build()` (static, stateless) builds the same shape for a host that
+writes settings by other means.
 
 ### Rules for bundle authors
 
@@ -1714,8 +1744,9 @@ final readonly class InstanceMailerSettings implements MailerSettings
 
 **Reacting to changes.** Listen to `Nowo\InstanceSettingsBundle\Event\SettingsChangedEvent` (PSR-14) in an
 infrastructure listener and translate it into your own event or cache reset. It carries `section`, `changedFields`,
-`secretFields`, `origin` (`form`, `import`, `api`, `seed`) and `fileChanges` (hashes), never values: read the new
-values through `InstanceSettingsInterface`. Since 1.10 it is dispatched after the commit: inside a transaction you
+`secretFields`, `origin` (`form`, `import`, `api`, `seed`), `fileChanges` (hashes) and, since 1.25, `changes` (plain
+values from / to, secrets masked; see [The change set](#the-change-set-changes-125)): read current values through
+`InstanceSettingsInterface`. Since 1.10 it is dispatched after the commit: inside a transaction you
 opened yourself it waits for your outermost commit and is dropped on rollback, so a listener never acts on a change
 that did not persist.
 
