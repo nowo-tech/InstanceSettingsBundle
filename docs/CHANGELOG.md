@@ -45,6 +45,20 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- **Change set on `SettingsChangedEvent`** (traceability): new `changes` property, the common change-set shape built
+  by the bundle from the field definitions and the rows the save already reads under its lock (no extra query).
+  Plain fields `{from, to}` as the form shows them, secrets `{changed: true}` only, long texts and strings over 500
+  characters as lengths, a 16 KB cap with `truncated` stubs and `_truncated`. Fields whose stored row still holds a
+  secret (secret switched to plain, encrypted values) and secret runtime settings (env-backed) are masked too; secret
+  values never enter the snapshots. Unchanged shown values are absent. New stateless `Event\SettingsChanges::build()`
+  and `RuntimeSettingAdminGuard::isSecret()`. The constructor gains an optional trailing `array $changes = []`;
+  existing calls and properties keep working; seed events carry an empty set.
+  Defence in depth (pre-tag audit ZEH): a plain field whose name looks like a secret (`password`, `secret`, `token`,
+  `key`, `dsn`, `credential`) and a URL field whose old or new value carries credentials (`scheme://user:pass@…`) are
+  masked as `{changed: true}` too.
+
 ### Changed
 
 - PHP 8.6: `composer.json` allows PHP below 8.7 (was below 8.6). CI adds a forward-compatibility workflow with a

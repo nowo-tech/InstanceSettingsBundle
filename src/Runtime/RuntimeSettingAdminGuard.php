@@ -32,6 +32,17 @@ final readonly class RuntimeSettingAdminGuard
     }
 
     /**
+     * 1.25: whether `section.field` is registered as a secret runtime setting (its value may come from the environment):
+     * the change set of a save then stores only that it changed, whatever the field definition says.
+     */
+    public function isSecret(string $section, string $name): bool
+    {
+        $id = $section . '.' . $name;
+
+        return $this->registry->has($id) && $this->registry->get($id)->secret;
+    }
+
+    /**
      * @param array<array-key, mixed> $values field => submitted value
      *
      * @return array<string, list<string>> field => messages

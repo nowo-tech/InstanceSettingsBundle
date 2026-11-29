@@ -143,6 +143,9 @@ final class ImageSettingsTest extends TestCase
         $second = $this->dispatcher->events[1];
         self::assertInstanceOf(SettingsChangedEvent::class, $second);
         self::assertSame(['logo' => ['old' => $sha, 'new' => null]], $second->fileChanges);
+        // 1.25: the change set shows an image field by the hash of its stored file.
+        self::assertSame(['from' => null, 'to' => $sha], $first->changes['logo']);
+        self::assertSame(['logo' => ['from' => $sha, 'to' => null]], $second->changes);
 
         self::assertMatchesRegularExpression('/^logo=[0-9a-f]{12} image\/png 64x32 \d+B$/', (string) $this->logger->records[0]['context']['files']);
         self::assertSame('logo=removed', $this->logger->records[1]['context']['files']);

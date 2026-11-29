@@ -51,6 +51,10 @@ final class RuntimeSettingAdminGuardTest extends TestCase
         self::assertSame(['retention_days' => ['must be between 1 and 1000']], $guard->violations('chat', ['retention_days' => 5000]));
         self::assertSame(['secret' => ['refused by the validator']], $guard->violations('chat', ['secret' => "two\nlines"]));
         self::assertSame([], $guard->violations('chat', ['retention_days' => '']));
+        // 1.25: the change set masks a secret runtime setting.
+        self::assertTrue($guard->isSecret('chat', 'secret'));
+        self::assertFalse($guard->isSecret('chat', 'retention_days'));
+        self::assertFalse($guard->isSecret('chat', 'unregistered'));
     }
 
     public function testThePortsPassBindsBothPortsOrNeither(): void

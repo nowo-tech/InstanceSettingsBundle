@@ -2,9 +2,9 @@
 
 **Baseline spec**: [`spec.md`](spec.md)  
 **Package**: `nowo-tech/instance-settings-bundle`  
-**Last audited**: 2026-11-18
+**Last audited**: 2026-11-29
 
-Scope: every file under `src/`. Audit command: `git ls-files src | wc -l` → **224**.
+Scope: every file under `src/`. Audit command: `git ls-files src | wc -l` → **225**.
 
 ## Bundle and dependency injection
 
@@ -208,6 +208,7 @@ These 115 `src/` files were added by releases after the last review. Each row ma
 | `src/Event/AfterCommitEventDispatcher.php` | Dispatches the bundle's events (SettingsChangedEvent) only once the write is committed (1.10, DDD P2). | FR-STORE-003 |
 | `src/Event/DeferredWork.php` | Work held by AfterCommitEventDispatcher::afterCommit() like an event (1.19): run once the write is committed, dropped... | FR-STORE-003 |
 | `src/Event/SecretExpiryThresholdReachedEvent.php` | An expiring secret reached one of the `expiring_secrets.thresholds` (1.17), dispatched (PSR-14) by SecretExpiryChecke... | FR-STORE-003 |
+| `src/Event/SettingsChanges.php` | [006](../006-change-set/spec.md): builds `SettingsChangedEvent::$changes` (1.25): plain `{from, to}`, secrets `{changed: true}`, long texts as lengths, 16 KB cap; stateless. | FR-001, FR-002, FR-004, FR-006 |
 | `src/Event/SecretRevealedEvent.php` | Audit record of one reveal of a stored secret (1.15, SecretRevealer::reveal()): dispatched through the PSR-14 dispatc... | FR-STORE-003 |
 | `src/Event/SettingsPendingEventsInterface.php` | Committed-but-not-yet-dispatched SettingsChangedEvents (1.11.1, public API, SemVer). | FR-STORE-003 |
 | `src/Event/SettingsTestedEvent.php` | Record of one section test (1.18, SectionTestRunner): dispatched through the PSR-14 dispatcher after the test ran and... | FR-STORE-003 |
@@ -313,6 +314,7 @@ These 115 `src/` files were added by releases after the last review. Each row ma
 
 ## Totals
 
-- Mapped files: **224** of the 224 files under `src/` (re-audited 2026-11-18).
+- Mapped files: **225** of the 225 files under `src/` (re-audited 2026-11-29).
+- [006](../006-change-set/spec.md) (1.25, change set): `SettingsChanges` added; `SettingsChangedEvent`, `InstanceSettings` and `RuntimeSettingAdminGuard` changed.
 - FR-RS-001..005 (1.20, runtime settings): source, writer, section version tokens, admin guard, ports binding; see the linked docs.
 - Re-audit: run the audit command and compare with this table on every PR that adds, moves or removes a file under `src/`.
