@@ -24,6 +24,7 @@
 - [brand](#brand)
   - [Error page illustrations (1.13)](#error-page-illustrations-113)
 - [Runtime settings (1.20)](#runtime-settings-120)
+- [The bundle's own settings (REQ-RUNTIME-004)](#the-bundles-own-settings-req-runtime-004)
 - [Expiring secrets (1.17)](#expiring-secrets-117)
   - [Default expiry notifier (1.21, `expiring_secrets.notify`)](#default-expiry-notifier-121-expiring_secretsnotify)
 - [Conflict answer (1.22)](#conflict-answer-122)
@@ -945,6 +946,38 @@ With `true`, the instance settings are a source and writer of nowo-tech/runtime-
 ids: section version tokens, rotation with a previous value and a UTC expiry, the admin UI validating registered
 settings with their own validator. Maps two tables (migrate when you enable it). See
 [USAGE](USAGE.md#runtime-settings-120) and [HIGH-LOAD](HIGH-LOAD.md#runtime-settings-120).
+
+## The bundle's own settings (REQ-RUNTIME-004)
+
+**None DB-capable; every setting of `nowo_instance_settings` is env-only, so the bundle has no settings port for its
+own configuration and no `runtime_settings` option.** This is the documentation-only path of REQ-RUNTIME-004 (rule 6).
+
+This bundle **is** the database source that other bundles read their runtime settings from (their
+`runtime_settings.source: instance_settings` providers, and the runtime-setting contract of
+[Runtime settings (1.20)](#runtime-settings-120)). Serving its own configuration from its own rows would be circular:
+the provider would need `InstanceSettingsInterface`, the very service being configured, and a settings admin could then
+change the rules that protect the store (who opens it, who reveals a secret, how large an import may be, whether sealed
+secrets may leave the instance, how long deleted data is kept). So every key is classified by rule 6:
+
+| Key | Type | Default | Secret | Env-only | Why env-only |
+| --- | --- | --- | --- | --- | --- |
+| `doctrine.table_prefix`, `doctrine.entity_manager` | string / string\|null | `''` / `null` | no | yes | database wiring, needed before the database is available |
+| `seed.file`, `seed.base_dir` | string\|null / string | `null` / project dir | no | yes | bootstrap: the seed is what fills the database (`base_dir` is the path guard of the seed files) |
+| `runtime_setting.enabled`, `files.enabled`, `files.store`, `files.directory`, `expiring_secrets.enabled`, `expiring_secrets.notify.enabled`, `brand.enabled`, `brand.public_dir` | bool / enum / string | `false` / `doctrine` / see [files](#files) | no | yes | compile-time switches: table mappings, services, routes and storage location (literal booleans only) |
+| `web_ui.enabled`, `web_ui.path_prefix`, `web_ui.layout_template`, `web_ui.templates.*`, `files.path_prefix`, `portability.web_ui` | bool / string | see [web_ui](#web_ui) | no | yes | existence of routes and templates (wiring) |
+| `web_ui.hidden_secrets`, `web_ui.hidden_secrets_notice`, `web_ui.reveal_on_toggle`, `web_ui.reveal_toggle_only`, `web_ui.reveal_in_input` | enum / bool | see [security](#security) | no | yes | **security control**: how stored secrets are shown and revealed |
+| `security.*` (`access_roles`, `area_roles`, `reveal_roles`, `reveal_rate_limiter`, `test_roles`, `test_rate_limiter`, `access_checker`, `allow_unauthenticated`) | list / string / bool | see [security](#security) | no | yes | **security control**: who may open the store, reveal a secret or run a section test |
+| `portability.schema`, `portability.max_upload_bytes`, `portability.max_file_bytes`, `portability.sealed_secrets` | string / int / int / bool | see [portability](#portability) | no | yes | **security control** of the import / export of the store itself: envelope check, size caps of untrusted uploads, whether sealed secrets may leave the instance |
+| `files.orphan_retention`, `expiring_secrets.notify.retention_days` | int | `30` / `90` | no | yes | **deletes data** (`purge-files`, `purge-expiry-notices`) held by the store itself; kept in configuration so a settings admin cannot shorten it |
+| `expiring_secrets.thresholds`, `expiring_secrets.warning`, `expiring_secrets.warning_days`, `expiring_secrets.timezone`, `expiring_secrets.notify.days`, `expiring_secrets.notify.roles`, `expiring_secrets.notify.recipient_provider`, `expiring_secrets.notify.channels.*`, `expiring_secrets.notify.notify_kit.*` | list / bool / int / string | see [Expiring secrets](#expiring-secrets-117) | no | yes | **security control**: the expiry alerts of the stored secrets and who receives them; validated together when the container is built |
+| `expiring_secrets.notify.mail_template`, `expiring_secrets.notify.mail_from`, `expiring_secrets.notify.link_route`, `expiring_secrets.notify.fallback_link_route` | string\|null | see [Default expiry notifier](#default-expiry-notifier-121-expiring_secretsnotify) | no | yes | wiring of the reminder mail; the sender falls back to MailKit, which serves it from its own settings |
+| `conflict_response.status`, `conflict_response.retry_after` | int\|null | `null` | no | yes | wiring of the lock-conflict answer |
+| `brand.fallback_provider`, `brand.preset_picker`, `brand.defaults.*`, `brand.extra_images`, `brand.error_illustrations.*` | string / enum / map | see [brand](#brand) | no | yes | the defaults shown **while nothing is stored**: the stored brand values are already the database path, so these stay the configured fallback |
+| `files.crop.*`, `web_ui.unlayered_styles`, `web_ui.section_layout`, `web_ui.section_group_parameter`, `web_ui.section_icons`, `web_ui.navigation_hidden` | map / bool / enum / string | see [web_ui](#web_ui) and [files](#files) | no | yes | presentation of the admin UI |
+
+The bundle owns no secret of its own in configuration: stored secret fields are encrypted with the DoctrineEncrypt key,
+which is env-only (rule 6, root encryption key). The bundle itself makes no outbound request (a section Test button runs
+the host's own tester).
 
 ## Expiring secrets (1.17)
 

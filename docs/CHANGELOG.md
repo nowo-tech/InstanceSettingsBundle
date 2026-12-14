@@ -46,6 +46,14 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Documentation
+
+- REQ-RUNTIME-004: new section "The bundle's own settings" in docs/CONFIGURATION.md. None of the bundle's own settings
+  is DB-capable: the bundle is the database source other bundles read their runtime settings from, so serving its own
+  configuration from its own rows would be circular, and its keys are database wiring, bootstrap (seed), compile-time
+  switches, security controls of the store (access, reveal, import caps, sealed secrets, expiry alerts) or data
+  deletion. No settings port and no `runtime_settings` option; no code change.
+
 ### Changed
 
 - Dependency updates (2026-12) and the code/test fixes the new tool versions require; no runtime change.
