@@ -126,7 +126,7 @@ final class ProviderFieldsTest extends KernelTestCase
         self::assertCount(1, $scope->filter('form[name="settings_section"]'), 'the scope wraps the form');
         self::assertGreaterThan(0, $scope->filter('[data-nowo-ui-visible-when-field]')->count(), 'the dependent rows are in the scope');
         // Only the section markup, as a host that extracts it receives it: still self-contained.
-        $fragment = (string) $section->outerHtml();
+        $fragment = $section->outerHtml();
         self::assertSame(1, substr_count($fragment, 'data-controller="visible-when"'));
     }
 
