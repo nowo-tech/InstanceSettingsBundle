@@ -6,6 +6,7 @@ All notable changes to this project are documented here. The format follows
 ## Table of contents
 
 - [[Unreleased]](#unreleased)
+- [[1.25.1] - 2026-12-23](#1251---2026-12-23)
 - [[1.25.0] - 2026-11-29](#1250---2026-11-29)
 - [[1.24.0] - 2026-11-27](#1240---2026-11-27)
 - [[1.23.1] - 2026-11-21](#1231---2026-11-21)
@@ -46,6 +47,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.25.1] - 2026-12-23
+
 ### Documentation
 
 - REQ-RUNTIME-004: new section "The bundle's own settings" in docs/CONFIGURATION.md. None of the bundle's own settings
@@ -68,7 +71,6 @@ All notable changes to this project are documented here. The format follows
 
 - Dependency updates (2026-12) and the code/test fixes the new tool versions require; no runtime change.
 - Demo: Symfony 8.2.
-
 
 ## [1.25.0] - 2026-11-29
 

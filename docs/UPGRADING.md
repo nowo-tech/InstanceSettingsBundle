@@ -3,6 +3,8 @@
 ## Table of contents
 
 - [Unreleased](#unreleased)
+- [To 1.25.1](#to-1251)
+  - [`visible-when` moves from the page root into the section](#visible-when-moves-from-the-page-root-into-the-section)
 - [To 1.25.0](#to-1250)
 - [To 1.24.0](#to-1240)
 - [To 1.23.1](#to-1231)
@@ -57,6 +59,14 @@
   - [Breaking changes](#breaking-changes)
 
 ## Unreleased
+
+## To 1.25.1
+
+From **1.25.0**:
+
+```bash
+composer update nowo-tech/instance-settings-bundle
+```
 
 ### `visible-when` moves from the page root into the section
 
