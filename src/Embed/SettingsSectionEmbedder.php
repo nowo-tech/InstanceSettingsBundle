@@ -405,6 +405,9 @@ final readonly class SettingsSectionEmbedder
             'image_previews' => $previews,
             // 1.8: an image field with the crop step: the page loads UiKit's image-crop script.
             'image_crop' => SettingImageCrop::inForm($form),
+            // 1.25.1: `data-controller="visible-when"` of the section (empty without a provider-dependent row): printed
+            // inside `#nowo-ui-settings-<id>`, so a host embedding only the section keeps the toggles.
+            'visible_when' => SettingsPageFactory::visibleWhenContainer($formView),
             // 1.12: a colour field: the page loads the colour script and the bundle stylesheet.
             'color_picker' => SettingsPageFactory::hasColorRows($formView),
             // 1.12: image fields in UiKit's image input box: the page loads its script and the bundle stylesheet (cards);

@@ -11,6 +11,7 @@ use Nowo\InstanceSettingsBundle\Tests\Support\PageFixtures;
 use Nowo\InstanceSettingsBundle\Ui\SectionNavigation;
 use Nowo\InstanceSettingsBundle\Ui\SettingsPageFactory;
 use Nowo\InstanceSettingsBundle\Ui\SettingsPages;
+use Nowo\UiKitBundle\Form\VisibleWhen;
 use Nowo\UiKitBundle\View\Action;
 use Nowo\UiKitBundle\View\Label;
 use Nowo\UiKitBundle\View\SettingsSection;
@@ -43,6 +44,25 @@ final class SettingsPageFactoryTest extends TestCase
         self::assertSame('NowoInstanceSettingsBundle', $page->bundle);
 
         self::assertSame([], PageFixtures::factory()->section(['mailer' => new MailerFixtureSection()], 'mailer', $form)->header->actions);
+    }
+
+    public function testVisibleWhenPeerIsScopedToTheSectionNotThePageRoot(): void
+    {
+        // 1.25.1: the peer is connected inside the section (the template), never on the page root: a host embedding only
+        // `#nowo-ui-settings-<id>` keeps the toggles and the peer is never bound twice.
+        $row                    = new FormView();
+        $row->vars['row_attr']  = VisibleWhen::attributes('settings[provider]', ['smtp']);
+        $form                   = new FormView();
+        $form->children['host'] = $row;
+
+        self::assertSame(['data-controller' => 'visible-when'], SettingsPageFactory::visibleWhenContainer($form));
+        self::assertSame([], SettingsPageFactory::visibleWhenContainer(new FormView()));
+
+        $sections = ['mailer' => new MailerFixtureSection()];
+        $page     = PageFixtures::factory()->section($sections, 'mailer', $form);
+        self::assertArrayNotHasKey('data-controller', $page->attributes);
+        $embedded = PageFixtures::factory()->embeddedSection(['mailer' => ['section' => $sections['mailer'], 'href' => '/host/mailer']], 'mailer', $form);
+        self::assertArrayNotHasKey('data-controller', $embedded->attributes);
     }
 
     public function testHiddenSectionsLeaveTheTabBarButKeepTheirOwnPage(): void

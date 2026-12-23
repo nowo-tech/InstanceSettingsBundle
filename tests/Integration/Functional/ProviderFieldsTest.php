@@ -107,6 +107,29 @@ final class ProviderFieldsTest extends KernelTestCase
         $settings->save('transport', ['provider' => 'smtp', 'smtp_host' => null]);
     }
 
+    public function testThePeerIsConnectedInsideTheSectionOnlyOnce(): void
+    {
+        // 1.25.1: a host embedding only `#nowo-ui-settings-transport` keeps the toggles (the peer sits inside the
+        // section, around its form), and the page root carries none: no nested duplicate controller.
+        $kernel  = $this->bootKernel(services: ['transport_section' => ProviderFixtureSection::class]);
+        $client  = $this->client($kernel);
+        $crawler = $client->request('GET', '/admin/settings/sections/transport');
+        $html    = (string) $client->getResponse()->getContent();
+
+        self::assertSame(1, substr_count($html, 'data-controller="visible-when"'), 'one peer connection, no nested duplicate');
+        self::assertCount(0, $crawler->filter('.nowo-ui-settings-page[data-controller]'), 'the page root carries no controller');
+
+        $section = $crawler->filter('section#nowo-ui-settings-transport');
+        self::assertCount(1, $section);
+        $scope = $section->filter('[data-controller="visible-when"]');
+        self::assertCount(1, $scope, 'the peer is inside the section');
+        self::assertCount(1, $scope->filter('form[name="settings_section"]'), 'the scope wraps the form');
+        self::assertGreaterThan(0, $scope->filter('[data-nowo-ui-visible-when-field]')->count(), 'the dependent rows are in the scope');
+        // Only the section markup, as a host that extracts it receives it: still self-contained.
+        $fragment = (string) $section->outerHtml();
+        self::assertSame(1, substr_count($fragment, 'data-controller="visible-when"'));
+    }
+
     public function testSectionsWithoutVisibleWhenRenderUnchanged(): void
     {
         $kernel = $this->bootKernel(services: ['transport_section' => ProviderFixtureSection::class]);
