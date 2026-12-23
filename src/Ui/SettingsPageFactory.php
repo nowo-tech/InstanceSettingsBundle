@@ -104,7 +104,7 @@ final readonly class SettingsPageFactory
             current: $current,
             bundle: SettingsPages::BUNDLE,
             layout: $this->pages->layout(),
-            attributes: ['data-testid' => 'instance-settings-section', 'data-section' => $current] + (self::hasVisibleWhenRows($form) ? VisibleWhen::containerAttributes() : []),
+            attributes: ['data-testid' => 'instance-settings-section', 'data-section' => $current],
         );
     }
 
@@ -144,7 +144,7 @@ final readonly class SettingsPageFactory
             current: $current,
             bundle: SettingsPages::BUNDLE,
             layout: $layout ?? $this->pages->layout(),
-            attributes: ['data-testid' => 'instance-settings-section', 'data-section' => $current, 'data-embedded' => 'true'] + (self::hasVisibleWhenRows($form) ? VisibleWhen::containerAttributes() : []),
+            attributes: ['data-testid' => 'instance-settings-section', 'data-section' => $current, 'data-embedded' => 'true'],
         );
     }
 
@@ -190,8 +190,8 @@ final readonly class SettingsPageFactory
     }
 
     /**
-     * Whether a row of the form carries the UiKit `visible-when` attributes (1.3): the page root then connects the
-     * peer (`data-controller="visible-when"`); other pages render unchanged.
+     * Whether a row of the form carries the UiKit `visible-when` attributes (1.3): the section markup then connects the
+     * peer (`data-controller="visible-when"`, see {@see self::visibleWhenContainer()}); other pages render unchanged.
      */
     public static function hasVisibleWhenRows(FormView $form): bool
     {
@@ -202,6 +202,18 @@ final readonly class SettingsPageFactory
         }
 
         return false;
+    }
+
+    /**
+     * Container attributes of the section form (1.25.1): the `visible-when` peer scoped to the section, not to the page
+     * root, so a host that embeds only `#nowo-ui-settings-<id>` keeps the toggles; the root carries none, so the peer is
+     * never bound twice. Empty when no row of the form uses `visible_when`.
+     *
+     * @return array<string, string>
+     */
+    public static function visibleWhenContainer(FormView $form): array
+    {
+        return self::hasVisibleWhenRows($form) ? VisibleWhen::containerAttributes() : [];
     }
 
     /**

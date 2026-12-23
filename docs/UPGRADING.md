@@ -58,6 +58,15 @@
 
 ## Unreleased
 
+### `visible-when` moves from the page root into the section
+
+`data-controller="visible-when"` is no longer on `.nowo-ui-settings-page`; the bundle's `settings/section.html.twig`
+prints it on a `<div>` around the section content, inside `#nowo-ui-settings-<id>` (template variable `visible_when`,
+set by the embedder). Hosts that extend the bundle template (or its `nowo_ui_settings_section` block with
+`parent()`) change nothing. A host that replaces `nowo_ui_settings_section` without `parent()`, or ships its own full
+section template, and uses `visible_when` fields must wrap the form with
+`<div{{ nowo_ui_html_attrs(visible_when) }}>…</div>` (when `visible_when` is not empty).
+
 ## To 1.25.0
 
 From **1.24.x**:

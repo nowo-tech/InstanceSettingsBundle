@@ -54,6 +54,16 @@ All notable changes to this project are documented here. The format follows
   switches, security controls of the store (access, reveal, import caps, sealed secrets, expiry alerts) or data
   deletion. No settings port and no `runtime_settings` option; no code change.
 
+### Fixed
+
+- Provider-dependent fields (`visible_when`) toggled only when the whole settings page was rendered: the
+  `data-controller="visible-when"` attribute sat on the page root (`.nowo-ui-settings-page`), so a host that embeds a
+  single section (`#nowo-ui-settings-<id>`, for example a setup wizard) lost the toggles (the DSN row stayed visible
+  with another provider selected). The attribute now sits inside each section, on a wrapper around its form (new
+  `visible_when` template variable of `settings/section.html.twig`), and the page root no longer carries it, so the
+  peer is connected exactly once (no nested duplicate controller). Sections without a `visible_when` row render as
+  before.
+
 ### Changed
 
 - Dependency updates (2026-12) and the code/test fixes the new tool versions require; no runtime change.
