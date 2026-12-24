@@ -1314,11 +1314,15 @@ How it resolves, given an error page often renders because the database is down:
   the store's metadata row (no bytes). Same URL, same `width` / `height`. While the database (or the store) is
   unreachable, or the connection sits in an aborted transaction, the lookup throws inside the bundle: the provider
   answers null, so the page renders with UiKit's `error_pages.illustrations` map (the bundled default art), and logs
-  one warning with the field and the exception class only (never the message, which may carry a DSN). The first
-  failure ends the lookup: the base image is not tried against a store that just failed. Set UiKit's
-  `illustration_provider_budget_ms` (e.g. `50`) so a slow database (connect timeout) costs at most one lookup per
-  request. A browser that loads the page while the database is down gets the map, never a broken image; one that
-  already has the image cached keeps it (immutable URL).
+  one warning with the field and the exception class only (never the message, which may carry a DSN; a
+  `LogicException` or `Error` outside Doctrine, i.e. a programming or configuration error, is logged at error level
+  instead). The first failure ends the lookup: the base image is not tried against a store that just failed. Set
+  UiKit's `illustration_provider_budget_ms` (e.g. `50`): it is checked after the call, so a slow database still costs
+  the first lookup of the request in full and only the later lookups of that request are skipped. Keep a short
+  `connect_timeout` and a statement timeout on the DSN so that first lookup fails fast. A browser that loads the page
+  while the database is down usually gets the map; an image requested after the database went down (between the HTML
+  and the image request, or from an HTML page cached upstream) can fail, since its bytes come from the same database.
+  A browser that already has the image cached keeps it (immutable URL).
 - **HTTP caching** (both stores): the URL is served by the bundle's file route with `ETag` (the SHA-256; a matching
   `If-None-Match` answers 304 before the bytes are read) and a public immutable `Cache-Control`; a new upload gets a
   new URL.

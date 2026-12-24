@@ -58,7 +58,9 @@ All notable changes to this project are documented here. The format follows
   read, never the database.
 - The provider never throws from inside an error page: any failure of the store (database down, aborted transaction,
   unreadable directory) answers null, so UiKit renders its own `error_pages.illustrations` map (the bundled default),
-  and logs one warning with the field and the exception class only. New optional constructor arguments
+  and logs one warning with the field and the exception class only (error level for a `LogicException` or `Error`
+  outside Doctrine: a programming or configuration error, not an outage). Tested against MySQL, MariaDB and
+  PostgreSQL with an aborted host transaction and a closed host entity manager. New optional constructor arguments
   `?InstanceSettingsInterface $settings` and `?LoggerInterface $logger`; the first argument
   (`FilesystemSettingFileStore`) is now nullable. Worker-safe: stateless; the settings memo it reads through is bound
   to the main request.

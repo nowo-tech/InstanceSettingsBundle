@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Nowo\InstanceSettingsBundle\Brand;
 
+use Error;
+use LogicException;
 use Nowo\InstanceSettingsBundle\File\FilesystemSettingFileStore;
 use Nowo\InstanceSettingsBundle\File\SettingFileRecord;
 use Nowo\InstanceSettingsBundle\File\SettingFileUrls;
@@ -15,6 +17,7 @@ use Psr\Log\LoggerInterface;
 use Throwable;
 
 use function preg_match;
+use function str_starts_with;
 
 /**
  * UiKit error illustration bridge (1.13): the illustration of an error page from the uploaded brand extra images.
@@ -39,7 +42,8 @@ use function preg_match;
  *
  * An error page must render whatever the store does: any failure while resolving (the database down or in an aborted
  * transaction, an unreadable directory) answers null, so UiKit shows its own map (the bundled default illustration),
- * and is logged at warning level with the exception class only. The first failure ends the lookup (the base image is not
+ * and is logged at warning level with the exception class only (error level for a `LogicException` or `Error` outside
+ * Doctrine: a programming or configuration error, not an outage). The first failure ends the lookup (the base image is not
  * tried against a store that just failed).
  *
  * Stateless (FrankenPHP worker mode with the kernel kept alive): every call resolves again; the only memo involved is
@@ -88,7 +92,11 @@ final readonly class BrandErrorIllustrationProvider implements ErrorIllustration
             try {
                 $found = $this->resolve($field);
             } catch (Throwable $e) {
-                $this->logger?->warning('Instance settings: brand error illustration unavailable, the default illustration is used.', ['field' => $field, 'exception_class' => $e::class]);
+                // A store outage is a warning; a programming or configuration error (a LogicException or an Error
+                // outside Doctrine, e.g. a registry mismatch after a deploy) is logged at error level so it does not
+                // pass for an outage. Either way the error page renders.
+                $level = self::isOutage($e) ? 'warning' : 'error';
+                $this->logger?->log($level, 'Instance settings: brand error illustration unavailable, the default illustration is used.', ['field' => $field, 'exception_class' => $e::class]);
 
                 return null;
             }
@@ -122,6 +130,18 @@ final readonly class BrandErrorIllustrationProvider implements ErrorIllustration
         $url = $file->url();
 
         return $url === null ? null : ErrorIllustration::fromUrl($url, $file->width, $file->height);
+    }
+
+    /**
+     * Whether a failure is the store's (runtime, database) rather than a programming or configuration error.
+     */
+    private static function isOutage(Throwable $e): bool
+    {
+        if (str_starts_with($e::class, 'Doctrine\\')) {
+            return true;
+        }
+
+        return !$e instanceof LogicException && !$e instanceof Error;
     }
 
     /**

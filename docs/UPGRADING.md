@@ -72,10 +72,14 @@ From **1.25.x**: `composer update nowo-tech/instance-settings-bundle`. Nothing t
   nowo_ui_kit:
       error_pages:
           illustration_provider: nowo_instance_settings.brand.error_illustration_provider
-          illustration_provider_budget_ms: 50   # caps the cost of a slow database on an error page
+          illustration_provider_budget_ms: 50   # after one slow call, skips the provider for the rest of the request
   ```
 
-  While the database is unreachable the error page shows UiKit's `error_pages.illustrations` map (keep a sensible
+  The budget is checked after the call: it does not interrupt a slow lookup, it only skips the later calls of the
+  same request. The first lookup of an error page still waits for the database, so keep the connection short-lived
+  on failure: a short `connect_timeout` in the DSN (PostgreSQL `?connect_timeout=2`, MySQL / MariaDB the PDO
+  `timeout` option) and a statement timeout (PostgreSQL `statement_timeout`, MySQL `max_execution_time`, MariaDB
+  `max_statement_time`). While the database is unreachable the error page shows UiKit's `error_pages.illustrations` map (keep a sensible
   default there). A host that switched to `files.store: filesystem` only for the error illustrations (for example
   with a shared volume on several pods) can go back to the database store.
 - A host that constructs `BrandErrorIllustrationProvider` itself keeps working: the first argument is now nullable and

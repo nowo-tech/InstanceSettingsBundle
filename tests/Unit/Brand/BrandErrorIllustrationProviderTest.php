@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace Nowo\InstanceSettingsBundle\Tests\Unit\Brand;
 
 use DateTimeImmutable;
+use Doctrine\ORM\Exception\EntityManagerClosed;
+use LogicException;
 use Nowo\InstanceSettingsBundle\Brand\BrandErrorIllustrationProvider;
 use Nowo\InstanceSettingsBundle\File\FilesystemSettingFileStore;
 use Nowo\InstanceSettingsBundle\File\ImageProcessor;
@@ -24,6 +26,7 @@ use Symfony\Component\Routing\Generator\UrlGeneratorInterface;
 use Symfony\Component\Routing\RequestContext;
 use Symfony\Component\Routing\Route;
 use Symfony\Component\Routing\RouteCollection;
+use TypeError;
 
 use function bin2hex;
 use function file_put_contents;
@@ -167,6 +170,25 @@ final class BrandErrorIllustrationProviderTest extends TestCase
         $silent = $this->createMock(InstanceSettingsInterface::class);
         $silent->method('getFile')->willThrowException(new RuntimeException('down'));
         self::assertNull((new BrandErrorIllustrationProvider(null, $this->urls(), [], 'extra_mascot', $silent))->getIllustration(404));
+    }
+
+    public function testAConfigurationErrorIsLoggedAtErrorLevel(): void
+    {
+        $logger   = new RecordingLogger();
+        $settings = $this->createMock(InstanceSettingsInterface::class);
+        $settings->method('getFile')->willThrowException(new LogicException('Instance setting "brand.extra_mascot" is not an image field.'));
+        self::assertNull((new BrandErrorIllustrationProvider(null, $this->urls(), [], 'extra_mascot', $settings, $logger))->getIllustration(404));
+        self::assertSame('error', $logger->records[0]['level']);
+
+        $doctrine = $this->createMock(InstanceSettingsInterface::class);
+        $doctrine->method('getFile')->willThrowException(new EntityManagerClosed());
+        self::assertNull((new BrandErrorIllustrationProvider(null, $this->urls(), [], 'extra_mascot', $doctrine, $logger))->getIllustration(404));
+        self::assertSame('warning', $logger->records[1]['level'], 'a Doctrine LogicException is an outage');
+
+        $error = $this->createMock(InstanceSettingsInterface::class);
+        $error->method('getFile')->willThrowException(new TypeError('bug'));
+        self::assertNull((new BrandErrorIllustrationProvider(null, $this->urls(), [], 'extra_mascot', $error, $logger))->getIllustration(404));
+        self::assertSame('error', $logger->records[2]['level']);
     }
 
     public function testAFailingDiskAnswersNull(): void
