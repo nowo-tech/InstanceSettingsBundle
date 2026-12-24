@@ -1295,7 +1295,7 @@ leave the base unset) to keep per-status art.
 
 How it resolves, given an error page often renders because the database is down:
 
-- **No database, no HTTP.** It needs `files.store: filesystem` and reads the field's file on disk
+- **`files.store: filesystem`: no database, no HTTP.** It reads the field's file on disk
   (`<files.directory>/brand/extra_<id>.<png|jpg|webp>`) and the store's own metadata file next to it
   (`brand/.variants/extra_<id>.meta`: SHA-256, type, width and height, trusted while the file's size, mtime, ctime and
   inode match: one `stat()`). Without valid metadata (a fresh checkout, where `.variants/` is git-ignored, or a file
@@ -1308,12 +1308,34 @@ How it resolves, given an error page often renders because the database is down:
   image's; no WebP `<source>` (`webp: false`). The file route serves a filesystem-store file only while its setting
   row exists, so a file placed in the directory by hand without seeding it is advertised but answers 404: seed it
   (`nowo:instance-settings:seed`) or upload it.
+- **Any other store (1.26, Beacon spec 298): through the settings.** With `files.store: doctrine` (the default; one
+  image table every pod shares, e.g. on Kubernetes without a shared volume) the provider reads the field like every
+  other brand image, `InstanceSettingsInterface::getFile('brand.extra_<id>')`: the setting row's `isf:` reference, then
+  the store's metadata row (no bytes). Same URL, same `width` / `height`. While the database (or the store) is
+  unreachable, or the connection sits in an aborted transaction, the lookup throws inside the bundle: the provider
+  answers null, so the page renders with UiKit's `error_pages.illustrations` map (the bundled default art), and logs
+  one warning with the field and the exception class only (never the message, which may carry a DSN; a
+  `LogicException` or `Error` outside Doctrine, i.e. a programming or configuration error, is logged at error level
+  instead). The first failure ends the lookup: the base image is not tried against a store that just failed. Set
+  UiKit's `illustration_provider_budget_ms` (e.g. `50`): it is checked after the call, so a slow database still costs
+  the first lookup of the request in full and only the later lookups of that request are skipped. Keep a short
+  `connect_timeout` and a statement timeout on the DSN so that first lookup fails fast. A browser that loads the page
+  while the database is down usually gets the map; an image requested after the database went down (between the HTML
+  and the image request, or from an HTML page cached upstream) can fail, since its bytes come from the same database.
+  A browser that already has the image cached keeps it (immutable URL).
+- **HTTP caching** (both stores): the URL is served by the bundle's file route with `ETag` (the SHA-256; a matching
+  `If-None-Match` answers 304 before the bytes are read) and a public immutable `Cache-Control`; a new upload gets a
+  new URL.
 - **Worker-safe** (FrankenPHP, kernel kept alive, no reset): a readonly service with configuration only; every call
-  reads the disk again, nothing is kept between requests.
-- **Fast**: a few `stat()` calls and one small JSON read per lookup; set `illustration_provider_budget_ms: 20` in UiKit
-  as a guard. Any exception falls back to the map (UiKit's guard).
+  resolves again. With the filesystem store it reads the disk again; with another store the only memo involved is the
+  settings memo, bound to the main request (a new request reads again, so an upload or a removal on another pod is
+  seen on the next request).
+- **Fast**: filesystem: a few `stat()` calls and one small JSON read per lookup; database: the settings rows (usually
+  already loaded for the request by the brand) plus one indexed metadata query per image. Set
+  `illustration_provider_budget_ms` in UiKit as a guard. Any exception falls back to the map (the provider's own guard,
+  then UiKit's).
 
-With `files.store: doctrine` (the default) the service is not registered; a `base` is then refused at build time.
+Before 1.26 the service was not registered with `files.store: doctrine`, and a `base` was refused at build time.
 
 ### Migrating a host appearance entity
 

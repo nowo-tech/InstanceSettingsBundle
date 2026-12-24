@@ -17,9 +17,11 @@ use Nowo\InstanceSettingsBundle\Brand\InstanceBrandProvider;
 use Nowo\InstanceSettingsBundle\DependencyInjection\Compiler\BrandBridgePass;
 use Nowo\InstanceSettingsBundle\DependencyInjection\Configuration;
 use Nowo\InstanceSettingsBundle\DependencyInjection\NowoInstanceSettingsExtension;
+use Nowo\InstanceSettingsBundle\File\FilesystemSettingFileStore;
 use Nowo\InstanceSettingsBundle\File\SettingFileStoreInterface;
 use Nowo\InstanceSettingsBundle\NowoInstanceSettingsBundle;
 use Nowo\InstanceSettingsBundle\Section\SettingsSectionRegistry;
+use Nowo\InstanceSettingsBundle\Settings\InstanceSettingsInterface;
 use Nowo\InstanceSettingsBundle\Tests\Support\ImageFactory;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\Config\Definition\Exception\InvalidConfigurationException;
@@ -205,8 +207,10 @@ final class BrandExtensionTest extends TestCase
 
         $container  = $this->load(['brand' => $brand, 'files' => $files]);
         $definition = $container->getDefinition(BrandErrorIllustrationProvider::class);
+        self::assertSame(FilesystemSettingFileStore::class, (string) $definition->getArgument(0));
         self::assertSame([404 => 'extra_error_404', 503 => 'extra_error_503'], $definition->getArgument(2));
         self::assertSame('extra_mascot', $definition->getArgument(3));
+        self::assertNull($definition->getArgument(4), 'filesystem: never the settings (no database on an error page)');
         self::assertSame(BrandErrorIllustrationProvider::class, (string) $container->getAlias(BrandErrorIllustrationProvider::SERVICE_ID));
         self::assertTrue($container->getAlias(BrandErrorIllustrationProvider::SERVICE_ID)->isPublic());
 
@@ -216,10 +220,27 @@ final class BrandExtensionTest extends TestCase
         // Without UiKit's SPI (UiKit < 2.47): nothing registered, and no refusal.
         self::assertFalse($this->load(['brand' => $brand, 'files' => $files], false)->hasDefinition(BrandErrorIllustrationProvider::class));
         self::assertFalse($this->load(['brand' => $brand], false)->hasDefinition(BrandErrorIllustrationProvider::class));
-        // The database store: nothing without a base, a refusal with one.
-        self::assertFalse($this->load(['brand' => ['error_illustrations' => []] + $brand])->hasDefinition(BrandErrorIllustrationProvider::class));
-        $this->expectException(LogicException::class);
-        $this->load(['brand' => $brand]);
+    }
+
+    public function testErrorIllustrationProviderWithTheDatabaseStore(): void
+    {
+        // 1.26 (Beacon spec 298): the database store reads through the settings, with or without a base.
+        $brand = [
+            'enabled'             => true,
+            'public_dir'          => $this->dir,
+            'defaults'            => ['name' => 'Acme'],
+            'extra_images'        => ['mascot' => [], 'error_404' => []],
+            'error_illustrations' => ['base' => 'mascot'],
+        ];
+        $definition = $this->load(['brand' => $brand])->getDefinition(BrandErrorIllustrationProvider::class);
+        self::assertNull($definition->getArgument(0));
+        self::assertSame([404 => 'extra_error_404'], $definition->getArgument(2));
+        self::assertSame('extra_mascot', $definition->getArgument(3));
+        self::assertSame(InstanceSettingsInterface::class, (string) $definition->getArgument(4));
+        self::assertSame('logger', (string) $definition->getArgument(5));
+
+        self::assertTrue($this->load(['brand' => ['error_illustrations' => []] + $brand, 'files' => ['store' => 'doctrine']])->hasDefinition(BrandErrorIllustrationProvider::class));
+        self::assertFalse($this->load(['brand' => $brand], false)->hasDefinition(BrandErrorIllustrationProvider::class));
     }
 
     /**

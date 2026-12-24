@@ -4,11 +4,11 @@ declare(strict_types=1);
 
 namespace Nowo\InstanceSettingsBundle\Tests\Integration\Brand;
 
-use LogicException;
 use Nowo\InstanceSettingsBundle\Brand\BrandErrorIllustrationProvider;
 use Nowo\InstanceSettingsBundle\Tests\Integration\Kernel\InstanceSettingsTestKernel;
 use Nowo\InstanceSettingsBundle\Tests\Integration\Kernel\KernelTestCase;
 use Nowo\InstanceSettingsBundle\Tests\Support\ImageFactory;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Symfony\Component\Config\Definition\Exception\InvalidConfigurationException;
 use Twig\Environment;
 
@@ -19,16 +19,27 @@ use function tempnam;
 
 /**
  * 1.13 (Beacon 1.147, mascot per situation): UiKit's error pages take the uploaded brand extra image error_<N>, else
- * the uploaded base image, else UiKit's own map; from the files on disk only (also with the database gone), in one
- * kept-alive kernel without the services resetter.
+ * the uploaded base image, else UiKit's own map; in one kept-alive kernel without the services resetter. With
+ * `files.store: filesystem` from the files on disk only (also with the database gone); 1.26 (Beacon spec 298) with
+ * `files.store: doctrine` through the settings, and UiKit's map (never an error) once the database is gone.
  */
 final class ErrorIllustrationsTest extends KernelTestCase
 {
     private const UI_KIT_MAP = ['illustrations' => [404 => 'illustrations/error-404', 'default' => 'illustrations/error-500']];
 
-    public function testUploadedImagesThenUiKitMapWithoutTheDatabase(): void
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function stores(): iterable
     {
-        $kernel = $this->kernel();
+        yield 'filesystem' => ['filesystem'];
+        yield 'doctrine' => ['doctrine'];
+    }
+
+    #[DataProvider('stores')]
+    public function testUploadedImagesThenUiKitMapWithoutTheDatabase(string $store): void
+    {
+        $kernel = $this->kernel($store);
         self::assertInstanceOf(BrandErrorIllustrationProvider::class, $this->container($kernel)->get(BrandErrorIllustrationProvider::SERVICE_ID));
 
         // Nothing uploaded: UiKit's map (configured defaults never count).
@@ -58,20 +69,34 @@ final class ErrorIllustrationsTest extends KernelTestCase
         self::assertSame('url:' . $own . ' 120x80', $this->illustration($kernel, 404));
         self::assertSame('url:' . $mascot . ' 300x200', $this->illustration($kernel, 503));
 
-        // The URL is the public file route.
+        // The URL is the public file route, with its ETag and immutable cache (both stores).
         $anonymous = $this->client($kernel, null);
         $anonymous->request('GET', $own);
-        self::assertSame(200, $anonymous->getResponse()->getStatusCode());
+        $response = $anonymous->getResponse();
+        self::assertSame(200, $response->getStatusCode());
+        $etag = (string) $response->getEtag();
+        self::assertNotSame('', $etag);
+        self::assertStringContainsString('immutable', (string) $response->headers->get('Cache-Control'));
+        $anonymous->request('GET', $own, server: ['HTTP_IF_NONE_MATCH' => $etag]);
+        self::assertSame(304, $anonymous->getResponse()->getStatusCode());
 
-        // No database: the files on disk answer alone.
         $this->connection($kernel)->executeStatement('DROP TABLE instance_setting_value');
-        self::assertSame('url:' . $own . ' 120x80', $this->illustration($kernel, 404));
-        self::assertSame('url:' . $mascot . ' 300x200', $this->illustration($kernel, 500));
+        if ($store === 'filesystem') {
+            // No database: the files on disk answer alone.
+            self::assertSame('url:' . $own . ' 120x80', $this->illustration($kernel, 404));
+            self::assertSame('url:' . $mascot . ' 300x200', $this->illustration($kernel, 500));
+
+            return;
+        }
+        // The database store is unreachable: the error page still renders, with UiKit's bundled map.
+        self::assertSame('map:illustrations/error-404', $this->illustration($kernel, 404));
+        self::assertSame('map:illustrations/error-500', $this->illustration($kernel, 500));
     }
 
-    public function testRemovedUploadFallsBackInAKeptAliveKernel(): void
+    #[DataProvider('stores')]
+    public function testRemovedUploadFallsBackInAKeptAliveKernel(string $store): void
     {
-        $kernel = $this->kernel();
+        $kernel = $this->kernel($store);
         $admin  = $this->client($kernel);
 
         $crawler = $admin->request('GET', '/admin/settings/sections/brand');
@@ -94,17 +119,10 @@ final class ErrorIllustrationsTest extends KernelTestCase
         self::assertSame('map:illustrations/error-404', $this->illustration($kernel, 404), 'cleared: nothing kept from the previous request');
     }
 
-    public function testDatabaseStoreRegistersNothingAndRefusesABase(): void
+    public function testDatabaseStoreWithoutABaseRegistersTheProvider(): void
     {
         $kernel = $this->bootKernel($this->config([], 'doctrine'), fixtures: false, extensions: ['nowo_ui_kit' => ['appearance' => ['enabled' => true]]]);
-        self::assertFalse($this->container($kernel)->has(BrandErrorIllustrationProvider::SERVICE_ID));
-
-        try {
-            $this->bootKernel($this->config(['base' => 'mascot'], 'doctrine'), fixtures: false, extensions: ['nowo_ui_kit' => ['appearance' => ['enabled' => true]]]);
-            self::fail('Expected the refusal.');
-        } catch (LogicException $e) {
-            self::assertStringContainsString('brand.error_illustrations needs files.store: filesystem', $e->getMessage());
-        }
+        self::assertInstanceOf(BrandErrorIllustrationProvider::class, $this->container($kernel)->get(BrandErrorIllustrationProvider::SERVICE_ID));
     }
 
     public function testTheBaseMustBeADeclaredExtraImage(): void
@@ -115,10 +133,10 @@ final class ErrorIllustrationsTest extends KernelTestCase
         $this->bootKernel($this->config(['base' => 'hero']), fixtures: false);
     }
 
-    private function kernel(): InstanceSettingsTestKernel
+    private function kernel(string $store = 'filesystem'): InstanceSettingsTestKernel
     {
         return $this->bootKernel(
-            $this->config(['base' => 'mascot']),
+            $this->config(['base' => 'mascot'], $store),
             fixtures: false,
             extensions: ['nowo_ui_kit' => [
                 'appearance'  => ['enabled' => true],
