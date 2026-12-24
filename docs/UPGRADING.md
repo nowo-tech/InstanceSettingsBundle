@@ -3,6 +3,7 @@
 ## Table of contents
 
 - [Unreleased](#unreleased)
+- [To 1.26.0](#to-1260)
 - [To 1.25.1](#to-1251)
   - [`visible-when` moves from the page root into the section](#visible-when-moves-from-the-page-root-into-the-section)
 - [To 1.25.0](#to-1250)
@@ -59,6 +60,14 @@
   - [Breaking changes](#breaking-changes)
 
 ## Unreleased
+
+## To 1.26.0
+
+From **1.25.1**:
+
+```bash
+composer update nowo-tech/instance-settings-bundle
+```
 
 From **1.25.x**: `composer update nowo-tech/instance-settings-bundle`. Nothing to change for hosts on
 `files.store: filesystem`.
