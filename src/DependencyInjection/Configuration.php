@@ -655,7 +655,7 @@ final class Configuration implements ConfigurationInterface
     {
         $node = (new TreeBuilder('error_illustrations'))->getRootNode();
         $node
-            ->info('1.13: UiKit error page illustrations from the uploaded brand extra images (service nowo_instance_settings.brand.error_illustration_provider, set it as nowo_ui_kit.error_pages.illustration_provider). For status N: the uploaded extra image error_<N>, else the uploaded base extra image, else UiKit\'s error_pages.illustrations map. Configured defaults never count. Needs files.store: filesystem.')
+            ->info('1.13: UiKit error page illustrations from the uploaded brand extra images (service nowo_instance_settings.brand.error_illustration_provider, set it as nowo_ui_kit.error_pages.illustration_provider). For status N: the uploaded extra image error_<N>, else the uploaded base extra image, else UiKit\'s error_pages.illustrations map. Configured defaults never count. files.store: filesystem reads the files on disk (no database); another store (1.26) reads through the settings and falls back to UiKit\'s map when the store fails.')
             ->addDefaultsIfNotSet()
             ->children()
                 ->scalarNode('base')

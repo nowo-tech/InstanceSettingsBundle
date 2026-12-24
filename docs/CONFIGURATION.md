@@ -100,7 +100,7 @@ nowo_instance_settings:
             app_icon: null
             favicon: null
         extra_images: {}               # id => { label, help, max_width, max_height, max_bytes, square, default }
-        error_illustrations:           # 1.13: UiKit error page illustrations from uploaded extra images (files.store: filesystem)
+        error_illustrations:           # 1.13: UiKit error page illustrations from uploaded extra images (any files.store since 1.26)
             base: null                 # extra image id used for every status without its own error_<N> upload (e.g. mascot)
             per_code: true             # use the uploaded extra images error_<N> (400 … 599) for their status
     expiring_secrets:                  # 1.17: expiry dates of the secret fields declaring expires: true
@@ -890,7 +890,7 @@ registered (no section, no service, no alias, no Twig function) and UiKit's appe
 | `defaults.<slot>` | `null` | `logo_light`, `logo_dark`, `mark`, `app_icon`, `favicon`: a path relative to `public_dir` (letters, digits, `.`, `_`, `-`, `/`; no `..`, no leading `/`, no symbolic link out of `public_dir`) of a PNG, JPEG, WebP, GIF, SVG or ICO file. Read when the container compiles (type from the extension, dimensions, SHA-256; a missing or unreadable file fails the build), trusted (`isInlineSafe()`), served at `/<path>?v=<12 hex of its SHA-256>` (root-relative: a request base path is not added), and replaced by an upload of the same slot. The container is rebuilt in debug when the file changes; in production, clear the cache after replacing a committed default. |
 | `extra_images.<id>` | — | Extra brand image (`[a-z][a-z0-9_]{0,57}`): field `extra_<id>`, slot `extra.<id>`, public. `label` / `help` (translation keys in the bundle domain; null = `brand.field.extra`), `max_width` / `max_height` (≤ 4096), `max_bytes` (≤ 5 MiB), `square`, `default` (as `defaults.<slot>`). |
 
-| `error_illustrations.base` | `null` | 1.13: id of a declared `extra_images` entry (e.g. `mascot`) whose **uploaded** image illustrates every error status without its own uploaded `error_<N>` image. Another id fails the build; a non-null value with `files.store: doctrine` fails the build too. |
+| `error_illustrations.base` | `null` | 1.13: id of a declared `extra_images` entry (e.g. `mascot`) whose **uploaded** image illustrates every error status without its own uploaded `error_<N>` image. Another id fails the build. Accepted with every `files.store` since 1.26 (1.13–1.25: `filesystem` only). |
 | `error_illustrations.per_code` | `true` | 1.13: the uploaded extra image `error_<N>` (declared as `extra_images.error_<N>`, N = 400 … 599) illustrates status N. |
 
 ### Error page illustrations (1.13)
@@ -1117,8 +1117,8 @@ The container refuses to compile when:
   audit IU-I2);
 - `brand.enabled` is true without `nowo-tech/brand-contracts`, without `brand.defaults.name`, or with a default asset
   path that is unsafe, missing or not an image (1.5);
-- `brand.error_illustrations.base` is not a declared `brand.extra_images` id, or is set while `files.store` is
-  `doctrine` (1.13: an error page illustration is never read from the database).
+- `brand.error_illustrations.base` is not a declared `brand.extra_images` id (1.13; 1.13–1.25 also refused it with
+  `files.store: doctrine`, accepted since 1.26).
 
 When the section definitions load (router warm-up, first request), a section declaring an image field throws a
 `LogicException` without `files.enabled: true` (the file table is not mapped) or without `ext-gd` with PNG, JPEG and

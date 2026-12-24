@@ -415,7 +415,9 @@ final class NowoInstanceSettingsExtension extends Extension implements PrependEx
 
     /**
      * 1.13 (Beacon 1.147): the UiKit error illustration provider over the uploaded brand extra images, registered with
-     * UiKit's SPI (2.47) and the filesystem store (an error page must not need the database). The host points
+     * UiKit's SPI (2.47). With `files.store: filesystem` it reads the filesystem store directly (an error page needs no
+     * database there); 1.26 (Beacon spec 298) with any other store it reads through the settings, like every other
+     * brand image, and answers null (UiKit's map) when the store fails. The host points
      * `nowo_ui_kit.error_pages.illustration_provider` at {@see BrandErrorIllustrationProvider::SERVICE_ID}.
      *
      * @param array{extra_images: array<string, mixed>, error_illustrations?: array{base: string|null, per_code: bool}} $brand
@@ -429,18 +431,14 @@ final class NowoInstanceSettingsExtension extends Extension implements PrependEx
         if (!($this->uiKitErrorIllustrations ?? interface_exists(ErrorIllustrationProviderInterface::class))) {
             return;
         }
-        if ($store !== 'filesystem') {
-            if ($options['base'] !== null) {
-                throw new LogicException('NowoInstanceSettingsBundle: brand.error_illustrations needs files.store: filesystem. The error page illustration is read from the image file on disk, never from the database (an error page often renders while the database is down).');
-            }
-
-            return;
-        }
+        $filesystem = $store === 'filesystem';
         $container->setDefinition(BrandErrorIllustrationProvider::class, new Definition(BrandErrorIllustrationProvider::class, [
-            new Reference(FilesystemSettingFileStore::class),
+            $filesystem ? new Reference(FilesystemSettingFileStore::class) : null,
             new Reference(SettingFileUrls::class),
             $options['per_code'] ? BrandErrorIllustrationProvider::codeFields(array_keys($brand['extra_images'])) : [],
             $options['base'] === null ? null : BrandSection::EXTRA_FIELD_PREFIX . $options['base'],
+            $filesystem ? null : new Reference(InstanceSettingsInterface::class),
+            new Reference('logger', ContainerInterface::NULL_ON_INVALID_REFERENCE),
         ]));
         $container->setAlias(BrandErrorIllustrationProvider::SERVICE_ID, BrandErrorIllustrationProvider::class)->setPublic(true);
     }

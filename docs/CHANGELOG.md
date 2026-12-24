@@ -47,6 +47,22 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- **`brand.error_illustrations` with every `files.store`** (Beacon spec 298, Kubernetes; owner decision
+  D-20261224-08). With `files.store: doctrine` (or any store other than `filesystem`) the error illustration provider
+  (`nowo_instance_settings.brand.error_illustration_provider`) is now registered and resolves the uploaded
+  `error_<N>` / base images through `InstanceSettingsInterface::getFile()`, the same path as every other brand image;
+  a `base` is no longer refused at build time (it threw a `LogicException` before). The URL is the same file route,
+  with its `ETag` / `304` and immutable cache. With `files.store: filesystem` nothing changes: the files on disk are
+  read, never the database.
+- The provider never throws from inside an error page: any failure of the store (database down, aborted transaction,
+  unreadable directory) answers null, so UiKit renders its own `error_pages.illustrations` map (the bundled default),
+  and logs one warning with the field and the exception class only. New optional constructor arguments
+  `?InstanceSettingsInterface $settings` and `?LoggerInterface $logger`; the first argument
+  (`FilesystemSettingFileStore`) is now nullable. Worker-safe: stateless; the settings memo it reads through is bound
+  to the main request.
+
 ## [1.25.1] - 2026-12-23
 
 ### Documentation
