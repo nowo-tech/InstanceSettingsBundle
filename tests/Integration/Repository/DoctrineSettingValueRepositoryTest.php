@@ -5,7 +5,9 @@ declare(strict_types=1);
 namespace Nowo\InstanceSettingsBundle\Tests\Integration\Repository;
 
 use DateTimeImmutable;
+use Doctrine\DBAL\Connection;
 use Doctrine\ORM\EntityManagerInterface;
+use Doctrine\ORM\Mapping\ClassMetadata;
 use Doctrine\Persistence\ManagerRegistry;
 use Doctrine\Persistence\ObjectManager;
 use LogicException;
@@ -91,6 +93,25 @@ final class DoctrineSettingValueRepositoryTest extends KernelTestCase
             self::assertSame('host failure', $e->getMessage());
         }
         self::assertSame([], $failing->findBySection('t'), 'rolled back');
+    }
+
+    public function testTheSnapshotIdentityOfAPrimaryReplicaConnectionIsThePrimary(): void
+    {
+        $connection = $this->createStub(Connection::class);
+        $connection->method('getParams')->willReturn([
+            'driver'  => 'pdo_mysql',
+            'primary' => ['dbname' => 'app', 'host' => 'db-primary', 'port' => 3306],
+            'replica' => [['dbname' => 'app', 'host' => 'db-replica', 'port' => 3306]],
+        ]);
+        $metadata = $this->createStub(ClassMetadata::class);
+        $metadata->method('getTableName')->willReturn('app_instance_setting_value');
+        $manager = $this->createStub(EntityManagerInterface::class);
+        $manager->method('getConnection')->willReturn($connection);
+        $manager->method('getClassMetadata')->willReturn($metadata);
+        $registry = $this->createStub(ManagerRegistry::class);
+        $registry->method('getManagerForClass')->willReturn($manager);
+
+        self::assertSame('app|db-primary|3306||app_instance_setting_value', (new DoctrineSettingValueRepository($registry))->snapshotIdentity());
     }
 
     public function testNonOrmManagerIsRefused(): void

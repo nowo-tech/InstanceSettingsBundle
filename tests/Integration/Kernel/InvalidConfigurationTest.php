@@ -60,4 +60,18 @@ final class InvalidConfigurationTest extends KernelTestCase
         $this->expectExceptionMessage('files.enabled must be a literal boolean');
         $this->bootKernel(['files' => ['enabled' => '%env(bool:SETTINGS_FILES)%']]);
     }
+
+    public function testEnvPlaceholderProcessCacheSwitchIsRefused(): void
+    {
+        $this->expectException(InvalidConfigurationException::class);
+        $this->expectExceptionMessage('process_cache.enabled must be a literal boolean');
+        $this->bootKernel(['process_cache' => ['enabled' => '%env(bool:SETTINGS_PROCESS_CACHE)%']]);
+    }
+
+    public function testAMissingProcessCachePoolFailsTheBuild(): void
+    {
+        $this->expectException(LogicException::class);
+        $this->expectExceptionMessage('process_cache.pool "cache.not_configured" is not a service');
+        $this->bootKernel(['process_cache' => ['enabled' => true, 'pool' => 'cache.not_configured']]);
+    }
 }

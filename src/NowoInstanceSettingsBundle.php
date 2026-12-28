@@ -11,6 +11,7 @@ use Nowo\InstanceSettingsBundle\DependencyInjection\Compiler\EntityManagerMappin
 use Nowo\InstanceSettingsBundle\DependencyInjection\Compiler\ExpiryNoticeChannelPass;
 use Nowo\InstanceSettingsBundle\DependencyInjection\Compiler\FileStoreMiddlewarePass;
 use Nowo\InstanceSettingsBundle\DependencyInjection\Compiler\FileSupportPass;
+use Nowo\InstanceSettingsBundle\DependencyInjection\Compiler\ProcessCachePoolPass;
 use Nowo\InstanceSettingsBundle\DependencyInjection\Compiler\RuntimeSettingPortsPass;
 use Nowo\InstanceSettingsBundle\DependencyInjection\Compiler\SecretEncryptionPass;
 use Nowo\InstanceSettingsBundle\DependencyInjection\Compiler\SettingsSectionPass;
@@ -108,6 +109,8 @@ final class NowoInstanceSettingsBundle extends Bundle
         // 1.20: runtime-setting-contract ports bound to the instance settings only when nothing else is (before the
         // contract's default-ports pass), and the admin validation of the registered settings.
         $container->addCompilerPass(new RuntimeSettingPortsPass(), PassConfig::TYPE_BEFORE_OPTIMIZATION, RuntimeSettingPortsPass::PRIORITY);
+        // 1.27: the process_cache pool exists (and a local-only pool is reported), before CachePoolPass (priority 32).
+        $container->addCompilerPass(new ProcessCachePoolPass(), PassConfig::TYPE_BEFORE_OPTIMIZATION, ProcessCachePoolPass::PRIORITY);
         $container->addCompilerPass(new EntityManagerMappingPass(), PassConfig::TYPE_BEFORE_OPTIMIZATION, -10);
     }
 

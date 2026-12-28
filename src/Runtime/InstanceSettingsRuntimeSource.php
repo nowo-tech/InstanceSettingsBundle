@@ -10,7 +10,9 @@ use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\Types\Type;
 use Doctrine\DBAL\Types\Types;
 use Nowo\DoctrineEncryptBundle\Util\EncryptUtil;
+use Nowo\InstanceSettingsBundle\Cache\SettingsGeneration;
 use Nowo\InstanceSettingsBundle\Entity\SettingValue;
+use Nowo\InstanceSettingsBundle\Secret\StoredSecretDecoder;
 use Nowo\RuntimeSettingContract\Contract\RuntimeSettingId;
 use Nowo\RuntimeSettingContract\Contract\RuntimeSettingType;
 use Nowo\RuntimeSettingContract\Contract\RuntimeValueSourceInterface;
@@ -26,9 +28,6 @@ use function is_float;
 use function is_int;
 use function is_string;
 use function sprintf;
-use function str_ends_with;
-use function strlen;
-use function substr;
 
 /**
  * 1.20: nowo-tech/runtime-setting-contract source over the instance settings (`runtime_setting.enabled`).
@@ -46,6 +45,9 @@ use function substr;
  *   token; resolve runtime settings outside the transactions that write the settings (see HIGH-LOAD.md).
  * - **Previous value** of a rotation: returned only before its UTC expiry; an expired one is never decrypted, and one
  *   that does not decrypt is dropped with a warning (class only), so the current value is still served.
+ * - **Version token** (1.27, `runtime_setting.version_token`): `section` (default) reads the section token row;
+ *   `generation` answers `g:` + the shared generation token of `process_cache` (the cache read that serves the settings,
+ *   no SQL), falling back to the section token when the pool fails.
  *
  * Stateless.
  */
@@ -53,24 +55,31 @@ final readonly class InstanceSettingsRuntimeSource implements RuntimeValueSource
 {
     private LoggerInterface $logger;
 
+    private StoredSecretDecoder $decoder;
+
     /**
      * @param EncryptUtil $encryptUtil decrypts the secret columns (DoctrineEncrypt default profile, the entity's format)
+     * @param SettingsGeneration|null $generation 1.27: `runtime_setting.version_token: generation`
      */
     public function __construct(
         private RuntimeSettingTables $tables,
-        private EncryptUtil $encryptUtil,
+        EncryptUtil $encryptUtil,
         private ?ClockInterface $clock = null,
         ?LoggerInterface $logger = null,
+        private ?SettingsGeneration $generation = null,
     ) {
-        $this->logger = $logger ?? new NullLogger();
+        $this->logger  = $logger ?? new NullLogger();
+        $this->decoder = new StoredSecretDecoder($encryptUtil);
     }
 
     /**
-     * The committed token of the section.
+     * The committed token of the section; 1.27 with `version_token: generation` the shared generation token.
      */
     public function namespaceVersion(string $namespace): string
     {
-        return $this->tables->token($namespace);
+        $generation = $this->generation?->current();
+
+        return $generation === null ? $this->tables->token($namespace) : 'g:' . $generation;
     }
 
     /**
@@ -147,12 +156,7 @@ final readonly class InstanceSettingsRuntimeSource implements RuntimeValueSource
     private function decode(Connection $connection, mixed $json, mixed $secret): ?string
     {
         if (is_string($secret)) {
-            $plain = $this->encryptUtil->decrypt($secret);
-            if (!is_string($plain) || !str_ends_with($plain, SettingValue::SECRET_TERMINATOR)) {
-                return null;
-            }
-
-            return substr($plain, 0, -strlen(SettingValue::SECRET_TERMINATOR));
+            return $this->decoder->decrypt($secret);
         }
 
         $value = Type::getType(Types::JSON)->convertToPHPValue($json, $connection->getDatabasePlatform());
