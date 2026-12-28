@@ -1007,16 +1007,16 @@
         },
         {
             "name": "nowo-tech/doctrine-encrypt-bundle",
-            "version": "v2.16.0",
+            "version": "v2.16.1",
             "source": {
                 "type": "git",
                 "url": "https://github.com/nowo-tech/DoctrineEncryptBundle.git",
-                "reference": "bbfb9f8852c57e98b1eba010bee739f8a9481589"
+                "reference": "8159328b6bfc058d85fcb52dc4126f46649d34a0"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/nowo-tech/DoctrineEncryptBundle/zipball/bbfb9f8852c57e98b1eba010bee739f8a9481589",
-                "reference": "bbfb9f8852c57e98b1eba010bee739f8a9481589",
+                "url": "https://api.github.com/repos/nowo-tech/DoctrineEncryptBundle/zipball/8159328b6bfc058d85fcb52dc4126f46649d34a0",
+                "reference": "8159328b6bfc058d85fcb52dc4126f46649d34a0",
                 "shasum": ""
             },
             "require": {
@@ -1026,7 +1026,7 @@
                 "nowo-tech/transaction-doctrine": "^1.8.1",
                 "paragonie/halite": "^5.1",
                 "paragonie/sodium_compat": "^1.20 || ^2.0",
-                "php": ">=8.2 <8.6",
+                "php": ">=8.2 <8.7",
                 "psr/log": "^1.1 || ^2.0 || ^3.0",
                 "symfony/config": "^7.4 || ^8.0",
                 "symfony/console": "^7.4 || ^8.0",
@@ -1041,7 +1041,7 @@
             "require-dev": {
                 "defuse/php-encryption": "^2.1",
                 "friendsofphp/php-cs-fixer": "^3.0",
-                "igor-php/igor-php": "^0.10.0 || ^0.11.0",
+                "igor-php/igor-php": "^0.10.0 || ^0.11.0 || ^0.12.0",
                 "nowo-tech/phpstan-frankenphp": "^1.0",
                 "phpstan/extension-installer": "^1.4",
                 "phpstan/phpstan": "^2.0",
@@ -1106,7 +1106,7 @@
                     "type": "github"
                 }
             ],
-            "time": "2026-11-24T16:09:49+00:00"
+            "time": "2026-12-13T16:56:00+00:00"
         },
         {
             "name": "nowo-tech/form-kit-bundle",
@@ -1718,16 +1718,16 @@
         },
         {
             "name": "paragonie/sodium_compat",
-            "version": "v2.6.4",
+            "version": "v2.6.5",
             "source": {
                 "type": "git",
                 "url": "https://github.com/paragonie/sodium_compat.git",
-                "reference": "0b278f69276d2bbcdabb0733420c5a2ecf0a45e1"
+                "reference": "06c7a9a2c9e7e00ddbb62163b295b63902e23cc9"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/paragonie/sodium_compat/zipball/0b278f69276d2bbcdabb0733420c5a2ecf0a45e1",
-                "reference": "0b278f69276d2bbcdabb0733420c5a2ecf0a45e1",
+                "url": "https://api.github.com/repos/paragonie/sodium_compat/zipball/06c7a9a2c9e7e00ddbb62163b295b63902e23cc9",
+                "reference": "06c7a9a2c9e7e00ddbb62163b295b63902e23cc9",
                 "shasum": ""
             },
             "require": {
@@ -1809,9 +1809,9 @@
             ],
             "support": {
                 "issues": "https://github.com/paragonie/sodium_compat/issues",
-                "source": "https://github.com/paragonie/sodium_compat/tree/v2.6.4"
+                "source": "https://github.com/paragonie/sodium_compat/tree/v2.6.5"
             },
-            "time": "2026-12-09T17:18:34+00:00"
+            "time": "2026-12-18T14:49:34+00:00"
         },
         {
             "name": "psr/cache",
