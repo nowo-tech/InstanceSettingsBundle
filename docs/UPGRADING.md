@@ -88,7 +88,17 @@ nowo_instance_settings:
    `bin/console nowo:instance-settings:cache:invalidate` (or a call to `InstanceSettingsCacheInvalidatorInterface`);
    otherwise it is seen after `max_age` (default 300 s). Add the command to your deploy after the migrations.
 3. A restore from the SiteBackupBundle panel or `nowo:site-backup:restore` invalidates the cache on its own.
-4. Optionally, with runtime settings: `runtime_setting.version_token: generation` (no SQL per version check).
+4. Optionally, with runtime settings: `runtime_setting.version_token: generation` (no SQL per version check; inside a
+   transaction of the storage connection the section token is used).
+5. A filesystem pool is per server: with several servers use Redis, Memcached or a database adapter. A chain pool must
+   not start with APCu or the array adapter (the build warns).
+6. Stored secrets that do not decrypt (wrong or rotated key, corrupted row): without the cache, DoctrineEncrypt's
+   `on_decrypt_failure` applied when the rows were loaded, so `throw` failed **every** settings read of the request.
+   With the cache the policy applies to the secret that is read: `keep` / `null` read it as unset and log a warning
+   (exception class only), `throw` throws `DecryptionFailedException` from `getSecret()` of that field only; the
+   other settings stay readable. The stored / not stored state shown in the admin never throws.
+7. On a primary / read-replica connection the snapshot query runs on the primary, and the connection then stays on
+   the primary for the rest of the unit (DBAL's rule after a primary read).
 
 No schema change and no migration. To leave, set `enabled: false` (the token is not read again; delete it with the
 command if you enable the cache later after raw changes).

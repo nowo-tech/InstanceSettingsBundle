@@ -71,7 +71,17 @@ All notable changes to this project are documented here. The format follows
   - With SiteBackupBundle installed, its `RestoreCompletedEvent` / `RestoreFailedEvent` (backup restore from the panel or
     `nowo:site-backup:restore`) invalidate the cache. No dependency is added.
   - `runtime_setting.version_token: generation` (default `section`): the runtime-setting version token is the generation
-    token, read from the pool with no SQL. Needs `process_cache.enabled: true` (the container refuses otherwise).
+    token, read from the pool with no SQL. Needs `process_cache.enabled: true` (the container refuses otherwise). Inside
+    a transaction of the storage connection the section token is used instead, so a value read on that transaction's
+    view (its own uncommitted write, or an older REPEATABLE READ snapshot) is never published under the live token
+    (audit ZRL-H1).
+  - The end of every unit (request terminate, Messenger handled / failed, console terminate) invalidates once more after
+    a write of a transaction the bundle did not see, also where `kernel.reset` never runs (audit ZRL-L1).
+  - A stored secret that does not decrypt follows DoctrineEncrypt's `on_decrypt_failure`: `keep` / `null` read as no
+    secret with a warning (exception class only), `throw` throws `DecryptionFailedException` for that secret (audit
+    ZRL-L2).
+  - On a primary / read-replica connection the snapshot is read on the primary (audit ZRL-L3).
+  - The build also warns about a chain pool whose front tier is APCu or the array adapter (audit ZRL-L4).
   - REQ-RUNTIME-002: the snapshot is a versioned cross-request holder (owner exception, 2026-12-28), see
     [FRANKENPHP-WORKER-AUDIT](FRANKENPHP-WORKER-AUDIT.md).
 

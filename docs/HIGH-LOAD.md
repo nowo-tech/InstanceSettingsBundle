@@ -268,8 +268,17 @@ nowo_instance_settings:
 - **Pool failures.** A read or save that fails or throws reads per unit (1.26 behaviour) and logs a warning. A delete
   that fails logs **critical**: other processes keep their snapshot until `max_age`; run the invalidate command once
   the pool is back.
-- **Local pools.** `apcu` / `array` pools are per process or per server: the build logs a warning and only `max_age`
-  bounds the writes of other processes. Use a shared pool (Redis, Memcached, PDO) in production.
+- **Local pools.** `apcu` / `array` pools are per process or per server: the build logs a warning (also for a chain
+  pool whose front tier is one of them) and only `max_age` bounds the writes of other processes. A filesystem pool is
+  shared by the processes of one server only: several servers on a filesystem pool are **not supported**. Use a shared
+  pool (Redis, Memcached, PDO) in production.
+- **Primary / read replicas.** The snapshot is read on the primary (a lagging replica would publish rows older than
+  the commit that deleted the token); the connection then stays on the primary for the rest of the unit.
+- **End of a unit.** A write in a transaction the bundle was not told about (another connection) deletes the token at
+  once and once more at the end of the unit (request terminate, Messenger handled / failed, console terminate), so a
+  worker that never runs `kernel.reset` still invalidates after that commit.
+- **Undecryptable secrets** follow DoctrineEncrypt's `on_decrypt_failure` per secret read: `keep` / `null` = unset with
+  a warning (exception class only), `throw` = `DecryptionFailedException` from that `getSecret()`.
 
 **Changes that bypass the bundle** must be followed by an invalidation, or they show after at most `max_age`:
 
@@ -285,7 +294,10 @@ The command exits 1 when the pool refuses the delete and is a no-op when the cac
 
 **Runtime settings.** `runtime_setting.version_token: generation` uses `g:<token>` as the runtime-setting version token:
 the version check is one pool read with no SQL, and any write of the store changes it (coarser than the per-section
-tokens of the default `section`).
+tokens of the default `section`). Inside a transaction of the storage connection the section token is used instead
+(audit ZRL-H1): the resolver reads the value on the transaction's view (its own uncommitted write, or an older
+REPEATABLE READ snapshot) and stores it in the shared value cache, so it must be cached under a token read on the same
+view, never under the live generation token.
 
 ## Tests
 

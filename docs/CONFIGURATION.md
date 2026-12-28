@@ -981,15 +981,16 @@ the table. Every write path of the bundle deletes the key after its commit; the 
 once. A failing pool falls back to the per-unit read of 1.26.
 
 - `pool`: a service id implementing `Psr\Cache\CacheItemPoolInterface`, **shared** by all processes and servers of the
-  store. A missing service fails the build; `cache.adapter.apcu` / `cache.adapter.array` log a container warning (local
-  to one process or server).
+  store. A missing service fails the build; `cache.adapter.apcu` / `cache.adapter.array`, also as the front tier of a
+  chain, log a container warning (local to one process or server). A filesystem pool serves one server only.
 - `token_ttl`: lifetime of the token in the pool; when it expires, every process reloads once.
 - `max_age`: a process reloads after this many seconds even if the token did not change, so a change the bundle did not
   see (raw SQL, migration, manual restore) is visible after at most `max_age`. `0` keeps the snapshot until the token
   changes.
 - `max_bytes`: above this estimated size the snapshot is not kept (one warning per token) and the rows are read per unit.
 - `runtime_setting.version_token: generation`: the runtime-setting version token is `g:<token>` (one pool read, no SQL);
-  any write of any section changes it. The default `section` keeps the per-section tokens of 1.20. `generation` with
+  any write of any section changes it; inside a transaction of the storage connection the section token is used. The
+  default `section` keeps the per-section tokens of 1.20. `generation` with
   runtime settings enabled and `process_cache.enabled: false` fails the build.
 
 After a change that bypasses the bundle, run `bin/console nowo:instance-settings:cache:invalidate` (exit 1 when the
