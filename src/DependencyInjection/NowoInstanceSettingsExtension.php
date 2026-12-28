@@ -22,9 +22,15 @@ use Nowo\InstanceSettingsBundle\Brand\BrandTwigExtension;
 use Nowo\InstanceSettingsBundle\Brand\DefaultAsset;
 use Nowo\InstanceSettingsBundle\Brand\InstanceBrandAssetReader;
 use Nowo\InstanceSettingsBundle\Brand\InstanceBrandProvider;
+use Nowo\InstanceSettingsBundle\Cache\InstanceSettingsCacheInvalidatorInterface;
+use Nowo\InstanceSettingsBundle\Cache\SettingsCacheInvalidationObserver;
+use Nowo\InstanceSettingsBundle\Cache\SettingsGeneration;
+use Nowo\InstanceSettingsBundle\Cache\SettingsProcessCache;
+use Nowo\InstanceSettingsBundle\Cache\SiteBackupRestoreListener;
 use Nowo\InstanceSettingsBundle\Command\CheckExpiringSecretsCommand;
 use Nowo\InstanceSettingsBundle\Command\ExportSettingsCommand;
 use Nowo\InstanceSettingsBundle\Command\ImportSettingsCommand;
+use Nowo\InstanceSettingsBundle\Command\InvalidateCacheCommand;
 use Nowo\InstanceSettingsBundle\Command\PurgeExpiryNoticesCommand;
 use Nowo\InstanceSettingsBundle\Command\PurgeFilesCommand;
 use Nowo\InstanceSettingsBundle\Command\SeedCommand;
@@ -32,6 +38,7 @@ use Nowo\InstanceSettingsBundle\Command\SeedFromFallbacksCommand;
 use Nowo\InstanceSettingsBundle\Controller\SettingsController;
 use Nowo\InstanceSettingsBundle\DependencyInjection\Compiler\BrandBridgePass;
 use Nowo\InstanceSettingsBundle\DependencyInjection\Compiler\FileStoreMiddlewarePass;
+use Nowo\InstanceSettingsBundle\DependencyInjection\Compiler\ProcessCachePoolPass;
 use Nowo\InstanceSettingsBundle\Doctrine\FileStoreTransactionMiddleware;
 use Nowo\InstanceSettingsBundle\Doctrine\KeyCollationListener;
 use Nowo\InstanceSettingsBundle\Doctrine\SettingsEntityManager;
@@ -89,6 +96,7 @@ use Nowo\InstanceSettingsBundle\Secret\DoctrineEncryptSecretSealer;
 use Nowo\InstanceSettingsBundle\Secret\RevealRefusalLog;
 use Nowo\InstanceSettingsBundle\Secret\SecretRevealer;
 use Nowo\InstanceSettingsBundle\Secret\SecretSealerInterface;
+use Nowo\InstanceSettingsBundle\Secret\StoredSecretDecoder;
 use Nowo\InstanceSettingsBundle\Section\HiddenSecrets;
 use Nowo\InstanceSettingsBundle\Section\SettingsSectionInterface;
 use Nowo\InstanceSettingsBundle\Section\SettingsSectionRegistry;
@@ -145,6 +153,7 @@ use function array_filter;
 use function array_key_exists;
 use function array_keys;
 use function array_values;
+use function class_exists;
 use function implode;
 use function in_array;
 use function interface_exists;
@@ -203,6 +212,9 @@ final class NowoInstanceSettingsExtension extends Extension implements PrependEx
 
     /** The commit ledger of the bundle's runner (1.22): outermost commits, read by difference by the conflict answer. */
     public const COMMIT_LEDGER_ID = 'nowo_instance_settings.commit_ledger';
+
+    /** 1.27: alias of the configured `process_cache.pool`. */
+    public const PROCESS_CACHE_POOL_ID = 'nowo_instance_settings.process_cache.pool';
 
     /** Parameter set by load() (1.20): `runtime_setting.enabled`. */
     public const RUNTIME_ENABLED_PARAMETER = 'nowo_instance_settings.runtime_setting.enabled';
@@ -326,7 +338,7 @@ final class NowoInstanceSettingsExtension extends Extension implements PrependEx
         $config = $this->processConfiguration(new Configuration(), $configs);
         $this->assertLiteralBooleans($config);
 
-        /** @var array{doctrine: array{table_prefix: string, entity_manager: string|null}, web_ui: array{enabled: bool, path_prefix: string, layout_template: string|null, templates: array<string, string>, hidden_secrets: string, hidden_secrets_notice: bool, unlayered_styles?: bool, section_layout?: string, section_group_parameter?: string, section_icons?: array<string, string>, navigation_hidden?: list<string>, reveal_on_toggle?: bool, reveal_toggle_only?: bool, reveal_in_input?: bool}, security: array{access_roles: list<string>, area_roles: array<string, list<string>>, reveal_roles: list<string>, reveal_rate_limiter: string|null, test_roles?: list<string>|null, test_rate_limiter?: string|null, access_checker: string|null, allow_unauthenticated: bool}, portability: array{web_ui: bool, schema: string, max_upload_bytes: int, sealed_secrets: bool, max_file_bytes: int}, files: array{enabled: bool, path_prefix: string, orphan_retention: int, store: string, directory: string, crop: array{enabled: bool, shape: string|null, quality: float|null, labels: array<string, string>}}, seed: array{file: string|null, base_dir: string}, brand: array{enabled: bool, public_dir: string, fallback_provider: string|null, defaults: array<string, mixed>, extra_images: array<string, array{label: string|null, help: string|null, max_width: int, max_height: int, max_bytes: int, square: bool, default: string|null}>, error_illustrations: array{base: string|null, per_code: bool}}, expiring_secrets: array{enabled: bool, thresholds: list<int>, warning: bool, warning_days: int, timezone: string|null, notify: array{enabled: bool, days: list<int>, roles: list<string>, recipient_provider: string|null, mail_template: string, mail_from: string|null, link_route: string|null, fallback_link_route: string|null, retention_days: int, channels: array{mail: string, notify_kit: string}, notify_kit: array{recipient_type: string, category: string, declare_category: bool}}}, runtime_setting: array{enabled: bool}, conflict_response: array{status: int|null, retry_after: int|null}} $config */
+        /** @var array{doctrine: array{table_prefix: string, entity_manager: string|null}, web_ui: array{enabled: bool, path_prefix: string, layout_template: string|null, templates: array<string, string>, hidden_secrets: string, hidden_secrets_notice: bool, unlayered_styles?: bool, section_layout?: string, section_group_parameter?: string, section_icons?: array<string, string>, navigation_hidden?: list<string>, reveal_on_toggle?: bool, reveal_toggle_only?: bool, reveal_in_input?: bool}, security: array{access_roles: list<string>, area_roles: array<string, list<string>>, reveal_roles: list<string>, reveal_rate_limiter: string|null, test_roles?: list<string>|null, test_rate_limiter?: string|null, access_checker: string|null, allow_unauthenticated: bool}, portability: array{web_ui: bool, schema: string, max_upload_bytes: int, sealed_secrets: bool, max_file_bytes: int}, files: array{enabled: bool, path_prefix: string, orphan_retention: int, store: string, directory: string, crop: array{enabled: bool, shape: string|null, quality: float|null, labels: array<string, string>}}, seed: array{file: string|null, base_dir: string}, brand: array{enabled: bool, public_dir: string, fallback_provider: string|null, defaults: array<string, mixed>, extra_images: array<string, array{label: string|null, help: string|null, max_width: int, max_height: int, max_bytes: int, square: bool, default: string|null}>, error_illustrations: array{base: string|null, per_code: bool}}, expiring_secrets: array{enabled: bool, thresholds: list<int>, warning: bool, warning_days: int, timezone: string|null, notify: array{enabled: bool, days: list<int>, roles: list<string>, recipient_provider: string|null, mail_template: string, mail_from: string|null, link_route: string|null, fallback_link_route: string|null, retention_days: int, channels: array{mail: string, notify_kit: string}, notify_kit: array{recipient_type: string, category: string, declare_category: bool}}}, runtime_setting: array{enabled: bool, version_token: string}, process_cache: array{enabled: bool, pool: string, token_ttl: int, max_age: int, max_bytes: int}, conflict_response: array{status: int|null, retry_after: int|null}} $config */
         $webUi       = $config['web_ui']['enabled'];
         $portability = $config['portability'];
 
@@ -380,6 +392,9 @@ final class NowoInstanceSettingsExtension extends Extension implements PrependEx
             $this->assertFilesDirectoryNotPublic($container, $config['files']['directory'], $config['brand']['public_dir']);
         }
         $this->registerFiles($container, $config['doctrine'], $filesEnabled, $config['files'] + ['public_dir' => $config['brand']['public_dir']]);
+        // 1.27: after registerFiles (the middleware's observers) and registerRuntimeSettings (the version token).
+        $this->registerProcessCache($container, $config['process_cache'], $config['runtime_setting']);
+        self::registerSiteBackupRestoreListener($container, $config['process_cache']['enabled'], class_exists(SiteBackupRestoreListener::RESTORE_COMPLETED));
         $this->registerPortability($container, $portability, $filesEnabled, $expiry['enabled']);
         // The access checker / guard also serve kits (their own actions, CLI) when the admin UI is off.
         $this->registerAccess($container, $config['security']);
@@ -592,6 +607,103 @@ final class NowoInstanceSettingsExtension extends Extension implements PrependEx
             // Audit QZ-L-3: a runtime write of an expiring secret keeps its date.
             new Reference(SecretExpiryStoreInterface::class, ContainerInterface::NULL_ON_INVALID_REFERENCE),
         ]));
+    }
+
+    /**
+     * 1.27: the process-level settings snapshot (`process_cache`, opt-in). The generation service, the public invalidator
+     * alias and `nowo:instance-settings:cache:invalidate` always exist (no-ops while disabled); the snapshot, the
+     * after-commit invalidation and the `generation` version token only when enabled. The snapshot holder is a
+     * versioned cross-request cache (REQ-RUNTIME-002 exception, owner OK 2026-12-28): not tagged `kernel.reset` and not
+     * reset at the unit-of-work boundaries.
+     *
+     * @param array{enabled: bool, pool: string, token_ttl: int, max_age: int, max_bytes: int} $cache
+     * @param array{enabled: bool, version_token: string} $runtime
+     */
+    private function registerProcessCache(ContainerBuilder $container, array $cache, array $runtime): void
+    {
+        $enabled = $cache['enabled'];
+        if ($runtime['enabled'] && $runtime['version_token'] === 'generation' && !$enabled) {
+            throw new InvalidConfigurationException('nowo_instance_settings.runtime_setting.version_token: generation needs process_cache.enabled: true.');
+        }
+        $container->setParameter(ProcessCachePoolPass::PARAMETER, $enabled ? $cache['pool'] : null);
+        $container->setDefinition(SettingsGeneration::class, new Definition(SettingsGeneration::class, $enabled ? [
+            new Reference(self::PROCESS_CACHE_POOL_ID),
+            new ServiceClosureArgument(new Reference(SettingValueRepositoryInterface::class)),
+            $cache['token_ttl'],
+            new Reference('logger', ContainerInterface::NULL_ON_INVALID_REFERENCE),
+        ] : []));
+        $container->setAlias(InstanceSettingsCacheInvalidatorInterface::class, SettingsGeneration::class)->setPublic(true);
+        $container->setDefinition(InvalidateCacheCommand::class, (new Definition(InvalidateCacheCommand::class, [new Reference(SettingsGeneration::class)]))
+            ->addTag('console.command', ['command' => InvalidateCacheCommand::NAME]));
+        if (!$enabled) {
+            return;
+        }
+
+        $container->setAlias(self::PROCESS_CACHE_POOL_ID, $cache['pool']);
+        // Told by the middleware about the real transactions: the token is deleted after the outermost commit.
+        $observer = (new Definition(SettingsCacheInvalidationObserver::class, [
+            new Reference(SettingsGeneration::class),
+            new ServiceClosureArgument(new Reference(SettingsProcessCache::class, ContainerInterface::IGNORE_ON_UNINITIALIZED_REFERENCE)),
+        ]))->addTag('kernel.reset', ['method' => 'reset']);
+        // Audit ZRL-L1: the end of every unit flushes an untracked write, also where kernel.reset never runs.
+        foreach (WorkerBoundaryResetListener::END_EVENTS as $event) {
+            $observer->addTag('kernel.event_listener', ['event' => $event, 'method' => 'onUnitEnd', 'priority' => WorkerBoundaryResetListener::END_PRIORITY]);
+        }
+        $container->setDefinition(SettingsCacheInvalidationObserver::class, $observer);
+        $container->getDefinition(FileStoreTransactionMiddleware::class)->addArgument(new Reference(SettingsCacheInvalidationObserver::class));
+        self::setTrailingArgument($container->getDefinition(DoctrineSettingValueRepository::class), 6, new Reference(SettingsCacheInvalidationObserver::class));
+        // The on_decrypt_failure policy (argument 1) is copied from DoctrineEncrypt by ProcessCachePoolPass.
+        $container->setDefinition(StoredSecretDecoder::class, new Definition(StoredSecretDecoder::class, [
+            new Reference(EncryptUtil::UTIL_NAME, ContainerInterface::NULL_ON_INVALID_REFERENCE),
+            StoredSecretDecoder::ON_FAILURE_KEEP,
+            new Reference('logger', ContainerInterface::NULL_ON_INVALID_REFERENCE),
+        ]));
+        // Not tagged kernel.reset, not in WorkerBoundaryResetListener (versioned cross-request holder).
+        $container->setDefinition(SettingsProcessCache::class, new Definition(SettingsProcessCache::class, [
+            new Reference(SettingsGeneration::class),
+            new Reference(SettingsCacheInvalidationObserver::class),
+            new Reference(StoredSecretDecoder::class),
+            $cache['max_age'],
+            $cache['max_bytes'],
+            new Reference('clock', ContainerInterface::NULL_ON_INVALID_REFERENCE),
+            new Reference('logger', ContainerInterface::NULL_ON_INVALID_REFERENCE),
+        ]));
+        // Index 12 (the runtime-setting guard) may be set later by RuntimeSettingPortsPass.
+        self::setTrailingArgument($container->getDefinition(InstanceSettings::class), 13, new Reference(SettingsProcessCache::class));
+
+        if ($runtime['enabled'] && $runtime['version_token'] === 'generation') {
+            $container->getDefinition(InstanceSettingsRuntimeSource::class)->setArgument(4, new Reference(SettingsGeneration::class));
+            $container->getDefinition(InstanceSettingsRuntimeWriter::class)->setArgument(8, new Reference(SettingsCacheInvalidationObserver::class));
+        }
+    }
+
+    /**
+     * Sets an optional trailing constructor argument; the unset optional ones before it get null.
+     */
+    private static function setTrailingArgument(Definition $definition, int $index, Reference $value): void
+    {
+        for ($i = 0; $i < $index; ++$i) {
+            if (!array_key_exists($i, $definition->getArguments())) {
+                $definition->setArgument($i, null);
+            }
+        }
+        $definition->setArgument($index, $value);
+    }
+
+    /**
+     * 1.27: with `process_cache` enabled and nowo-tech/site-backup-bundle installed, a restore run through SiteBackup
+     * (its panel or its command) invalidates the settings snapshots of every process.
+     *
+     * @internal
+     */
+    public static function registerSiteBackupRestoreListener(ContainerBuilder $container, bool $enabled, bool $siteBackupInstalled): void
+    {
+        if (!$enabled || !$siteBackupInstalled) {
+            return;
+        }
+        $container->setDefinition(SiteBackupRestoreListener::class, (new Definition(SiteBackupRestoreListener::class, [new Reference(InstanceSettingsCacheInvalidatorInterface::class)]))
+            ->addTag('kernel.event_listener', ['event' => SiteBackupRestoreListener::RESTORE_COMPLETED, 'method' => 'onRestoreEnded'])
+            ->addTag('kernel.event_listener', ['event' => SiteBackupRestoreListener::RESTORE_FAILED, 'method' => 'onRestoreEnded']));
     }
 
     /**
@@ -1581,6 +1693,7 @@ final class NowoInstanceSettingsExtension extends Extension implements PrependEx
             'expiring_secrets.enabled'        => $config['expiring_secrets']['enabled'] ?? null,
             'expiring_secrets.notify.enabled' => $config['expiring_secrets']['notify']['enabled'] ?? null,
             'runtime_setting.enabled'         => $config['runtime_setting']['enabled'] ?? null,
+            'process_cache.enabled'           => $config['process_cache']['enabled'] ?? null,
         ];
         foreach ($switches as $path => $value) {
             if (!is_bool($value)) {

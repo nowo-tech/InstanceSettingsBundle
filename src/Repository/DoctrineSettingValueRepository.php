@@ -5,11 +5,16 @@ declare(strict_types=1);
 namespace Nowo\InstanceSettingsBundle\Repository;
 
 use DateTimeImmutable;
+use Doctrine\DBAL\Connections\PrimaryReadReplicaConnection;
 use Doctrine\DBAL\LockMode;
 use Doctrine\DBAL\Platforms\AbstractMySQLPlatform;
 use Doctrine\DBAL\Platforms\PostgreSQLPlatform;
+use Doctrine\DBAL\Types\Type;
+use Doctrine\DBAL\Types\Types;
 use Doctrine\ORM\Query;
 use Doctrine\Persistence\ManagerRegistry;
+use Nowo\InstanceSettingsBundle\Cache\CachedSettingRow;
+use Nowo\InstanceSettingsBundle\Cache\SettingsCacheInvalidationObserver;
 use Nowo\InstanceSettingsBundle\Doctrine\SequenceId;
 use Nowo\InstanceSettingsBundle\Doctrine\SettingsEntityManager;
 use Nowo\InstanceSettingsBundle\Entity\SettingValue;
@@ -21,6 +26,13 @@ use Nowo\TransactionContract\TransientStorageFailure;
 
 use function array_filter;
 use function array_values;
+use function implode;
+use function is_array;
+use function is_bool;
+use function is_float;
+use function is_int;
+use function is_scalar;
+use function is_string;
 use function sprintf;
 
 /**
@@ -40,9 +52,16 @@ use function sprintf;
  * unit leaves nothing pending in the private manager), and the writers of a section are serialized by
  * {@see self::lockSection()} ({@see SectionLock}). Every read re-checks the section name byte for byte (a folding
  * collation of an existing table can match a look-alike).
+ *
+ * 1.27 (`process_cache`): {@see self::loadSnapshotRows()} reads the committed rows as plain data with one DBAL query (no
+ * hydration, no decryption), and every flushed write is reported to {@see SettingsCacheInvalidationObserver}, which
+ * deletes the shared generation token after the commit.
  */
-final class DoctrineSettingValueRepository implements SettingValueRepositoryInterface, SectionLockingRepositoryInterface, StoredSecretStateInterface
+final class DoctrineSettingValueRepository implements SettingValueRepositoryInterface, SectionLockingRepositoryInterface, StoredSecretStateInterface, SettingsSnapshotReaderInterface
 {
+    /** Sections that are not settings (1.18 section test state, 1.19 section locks). */
+    private const RESERVED_SECTIONS = [SectionTestStore::REPORTS, SectionTestStore::LOCKS, SectionTestStore::RATES, SectionLock::SECTION];
+
     private readonly SettingsEntityManager $entityManager;
 
     private readonly InstanceSettingsTransactionRunner $runner;
@@ -57,6 +76,8 @@ final class DoctrineSettingValueRepository implements SettingValueRepositoryInte
      * @param SettingsPendingEventsInterface|null $pendingEvents dispatches the events committed by {@see transactional()}
      *                                                           once it returned (1.11.1)
      * @param InstanceSettingsTransactionRunner|null $runner the bundle's runner (1.19; null = one on the private manager)
+     * @param SettingsCacheInvalidationObserver|null $cacheInvalidation 1.27: told about every flushed write
+     *                                                                  (`process_cache.enabled`)
      */
     public function __construct(
         ManagerRegistry $registry,
@@ -65,6 +86,7 @@ final class DoctrineSettingValueRepository implements SettingValueRepositoryInte
         private readonly ?SettingsPendingEventsInterface $pendingEvents = null,
         ?InstanceSettingsTransactionRunner $runner = null,
         private readonly ?RuntimeSettingTables $runtimeSettings = null,
+        private readonly ?SettingsCacheInvalidationObserver $cacheInvalidation = null,
     ) {
         $this->entityManager = $entityManager ?? new SettingsEntityManager($registry, $entityManagerName);
         $this->runner        = $runner ?? new InstanceSettingsTransactionRunner($this->entityManager);
@@ -78,7 +100,7 @@ final class DoctrineSettingValueRepository implements SettingValueRepositoryInte
         // 1.18 (audit PU-L6): the section test state (reserved `_section_test_*` sections) is not a setting.
         /** @var list<SettingValue> $rows */
         $rows = $this->query('SELECT s FROM %s s WHERE s.section NOT IN (:reserved) ORDER BY s.section ASC, s.name ASC')
-            ->setParameter('reserved', [SectionTestStore::REPORTS, SectionTestStore::LOCKS, SectionTestStore::RATES, SectionLock::SECTION])
+            ->setParameter('reserved', self::RESERVED_SECTIONS)
             ->getResult();
 
         return $rows;
@@ -139,6 +161,82 @@ final class DoctrineSettingValueRepository implements SettingValueRepositoryInte
     }
 
     /**
+     * Every stored setting row as plain data (1.27, `process_cache`): one DBAL query on the connection of the manager that
+     * maps the entity (no private manager is built, no row is hydrated, no secret is decrypted), on the primary of a
+     * primary / read-replica connection (the connection then stays on the primary, DBAL's rule). The reserved sections (lock
+     * sentinels) are left out by the query; a value that is not a JSON scalar reads as null (the field default).
+     */
+    public function loadSnapshotRows(): array
+    {
+        $source     = $this->entityManager->source();
+        $metadata   = $source->getClassMetadata(SettingValue::class);
+        $connection = $source->getConnection();
+        if ($connection instanceof PrimaryReadReplicaConnection) {
+            // Audit ZRL-L3: the snapshot is shared through the token for every process; a lagging replica would publish
+            // rows older than the commit that deleted the token.
+            $connection->ensureConnectedToPrimary();
+        }
+        $platform = $connection->getDatabasePlatform();
+        $section  = $metadata->getColumnName('section');
+        $name     = $metadata->getColumnName('name');
+        $records  = $connection->fetchAllAssociative(sprintf(
+            'SELECT %1$s AS id, %2$s AS section, %3$s AS name, %4$s AS value, %5$s AS secret, %6$s AS updated_at FROM %7$s WHERE %2$s NOT IN (?, ?, ?, ?) ORDER BY %2$s ASC, %3$s ASC',
+            $metadata->getSingleIdentifierColumnName(),
+            $section,
+            $name,
+            $metadata->getColumnName('value'),
+            $metadata->getColumnName('secretValue'),
+            $metadata->getColumnName('updatedAt'),
+            $metadata->getTableName(),
+        ), self::RESERVED_SECTIONS);
+        $json  = Type::getType(Types::JSON);
+        $dates = Type::getType(Types::DATETIME_IMMUTABLE);
+        $rows  = [];
+        foreach ($records as $record) {
+            $value     = $json->convertToPHPValue($record['value'], $platform);
+            $updatedAt = $dates->convertToPHPValue($record['updated_at'], $platform);
+            $rows[]    = new CachedSettingRow(
+                (string) $record['section'],
+                (string) $record['name'],
+                (int) $record['id'],
+                is_bool($value) || is_int($value) || is_float($value) || is_string($value) ? $value : null,
+                is_string($record['secret']) ? $record['secret'] : null,
+                $updatedAt instanceof DateTimeImmutable ? $updatedAt : new DateTimeImmutable('@0'),
+            );
+        }
+
+        return $rows;
+    }
+
+    /**
+     * Whether a transaction is open on the storage connection (1.27).
+     */
+    public function inTransaction(): bool
+    {
+        return $this->entityManager->source()->getConnection()->isTransactionActive();
+    }
+
+    /**
+     * Database, host, port, path and table of the store (1.27): the key of the shared generation token.
+     */
+    public function snapshotIdentity(): string
+    {
+        $source = $this->entityManager->source();
+        $params = $source->getConnection()->getParams();
+        if (!isset($params['dbname']) && isset($params['primary']) && is_array($params['primary'])) {
+            // A primary / read-replica connection: the primary's parameters.
+            $params = $params['primary'];
+        }
+        $parts = [];
+        foreach (['dbname', 'host', 'port', 'path'] as $key) {
+            $parts[] = isset($params[$key]) && is_scalar($params[$key]) ? (string) $params[$key] : '';
+        }
+        $parts[] = $source->getClassMetadata(SettingValue::class)->getTableName();
+
+        return implode('|', $parts);
+    }
+
+    /**
      * Takes the write lock of a section in the open unit (1.19, {@see SectionLock}).
      */
     public function lockSection(string $section): void
@@ -180,6 +278,10 @@ final class DoctrineSettingValueRepository implements SettingValueRepositoryInte
                     $rows[] = [$row->getSection(), $row->getName()];
                 }
                 $this->runtimeSettings->rowsWritten($rows);
+            }
+            // 1.27: the shared generation token is deleted after the commit (at once outside a transaction).
+            if ($this->cacheInvalidation instanceof SettingsCacheInvalidationObserver && ($save !== [] || $remove !== [])) {
+                $this->cacheInvalidation->rowsWritten($entityManager->getConnection()->isTransactionActive());
             }
         } finally {
             if ($this->depth === 0) {

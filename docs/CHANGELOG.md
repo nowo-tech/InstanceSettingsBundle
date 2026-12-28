@@ -48,6 +48,47 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- **Process cache of the settings rows (`process_cache`, opt-in, off by default).** With `process_cache.enabled: true`
+  a long-lived PHP process (FrankenPHP worker, Messenger consumer, php-fpm with a shared pool) keeps one snapshot of the
+  committed `instance_setting_value` rows and no longer runs the full-table read once per request / message. The
+  snapshot is re-validated at the start of every unit against a **generation token** in a shared PSR-6 pool
+  (`process_cache.pool`, default `cache.app`): a random 128-bit value under `nowo_instance_settings.gen.v1.<store hash>`,
+  never a counter. A miss saves a new token **before** the rows are read; every write path of the bundle (section save,
+  `saveSince`, the row writer, the import, the seeders, the runtime-setting writer, the expiry purge) deletes it **after
+  its commit**, so every process of the store reloads once, on its next unit. Bounds: `max_age` (default 300 s, `0` =
+  none) and `max_bytes` (default 1 MiB; a larger table is read per unit as in 1.26, with one warning per token).
+  - The snapshot holds plain row data with the secret column **as stored** (ciphertext): a secret is decrypted for the
+    call that asks for it and never kept in the clear. The per-unit memo stays on top, so a unit still sees one value.
+  - A write in an open host transaction marks the transaction (savepoints included, through the existing
+    transaction middleware); its unit reads past the snapshot, and the token is deleted on the outermost commit only.
+    A rollback deletes nothing. A load inside a transaction is never published.
+  - A pool that fails (read, save or delete) logs and falls back to the 1.26 per-unit read; a failed delete is logged as
+    critical (other processes keep their snapshot until `max_age`).
+  - `nowo:instance-settings:cache:invalidate` and the public `InstanceSettingsCacheInvalidatorInterface` delete the token
+    after a raw SQL change, a migration that touches the rows or a restore (no-op when the cache is off).
+  - With SiteBackupBundle installed, its `RestoreCompletedEvent` / `RestoreFailedEvent` (backup restore from the panel or
+    `nowo:site-backup:restore`) invalidate the cache. No dependency is added.
+  - `runtime_setting.version_token: generation` (default `section`): the runtime-setting version token is the generation
+    token, read from the pool with no SQL. Needs `process_cache.enabled: true` (the container refuses otherwise). Inside
+    a transaction of the storage connection the section token is used instead, so a value read on that transaction's
+    view (its own uncommitted write, or an older REPEATABLE READ snapshot) is never published under the live token
+    (audit ZRL-H1).
+  - The end of every unit (request terminate, Messenger handled / failed, console terminate) invalidates once more after
+    a write of a transaction the bundle did not see, also where `kernel.reset` never runs (audit ZRL-L1).
+  - A stored secret that does not decrypt follows DoctrineEncrypt's `on_decrypt_failure`: `keep` / `null` read as no
+    secret with a warning (exception class only), `throw` throws `DecryptionFailedException` for that secret (audit
+    ZRL-L2).
+  - On a primary / read-replica connection the snapshot is read on the primary (audit ZRL-L3).
+  - The build also warns about a chain pool whose front tier is APCu or the array adapter (audit ZRL-L4).
+  - REQ-RUNTIME-002: the snapshot is a versioned cross-request holder (owner exception, 2026-12-28), see
+    [FRANKENPHP-WORKER-AUDIT](FRANKENPHP-WORKER-AUDIT.md).
+
+### Changed
+
+- `psr/cache` (`^2.0 || ^3.0`) is now a direct requirement (it was already installed through FrameworkBundle).
+
 ## [1.26.0] - 2026-12-24
 
 ### Added

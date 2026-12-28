@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace Nowo\InstanceSettingsBundle\Tests\Integration\Functional;
 
 use DateTimeImmutable;
+use Nowo\InstanceSettingsBundle\Cache\InstanceSettingsCacheInvalidatorInterface;
+use Nowo\InstanceSettingsBundle\Cache\SettingsProcessCache;
 use Nowo\InstanceSettingsBundle\Doctrine\SettingsEntityManager;
 use Nowo\InstanceSettingsBundle\Entity\SettingValue;
 use Nowo\InstanceSettingsBundle\EventListener\WorkerBoundaryResetListener;
@@ -187,6 +189,42 @@ final class WorkerBoundaryResetTest extends KernelTestCase
 
         self::assertFalse($this->container($kernel)->initialized(SettingsEntityManager::class));
         self::assertFalse($this->container($kernel)->initialized(InstanceSettings::class));
+    }
+
+    /**
+     * 1.27, the `process_cache.enabled` variant: the kept-alive consumer keeps its process snapshot across messages, so a
+     * raw-SQL change of another process is seen only after an invalidation (or `max_age`); a write through the bundle
+     * is seen on the next message. A boundary still builds nothing.
+     */
+    public function testWithTheProcessCacheAnOutOfBandChangeNeedsAnInvalidation(): void
+    {
+        $kernel     = $this->bootKernel(['process_cache' => ['enabled' => true]]);
+        $dispatcher = $this->dispatcher($kernel);
+        $dispatcher->dispatch(new Event(), WorkerBoundaryResetListener::MESSENGER_HANDLED);
+        self::assertFalse($this->container($kernel)->initialized(SettingsProcessCache::class));
+        $this->seed($kernel);
+        $invalidator = $this->container($kernel)->get(InstanceSettingsCacheInvalidatorInterface::class);
+        self::assertInstanceOf(InstanceSettingsCacheInvalidatorInterface::class, $invalidator);
+
+        for ($i = 0; $i < 60; ++$i) {
+            [$section, $name] = self::KEYS[$i % 2];
+            $before           = $this->settings($kernel)->getString($section . '.' . $name);
+            $expected         = 'REDACTED-TEST-cached-' . $i;
+            $this->changeOutOfBand($kernel, $section, $name, $expected);
+
+            $dispatcher->dispatch(new Event(), WorkerBoundaryResetListener::MESSENGER_RECEIVED);
+            self::assertSame($before, $this->settings($kernel)->getString($section . '.' . $name), 'message #' . $i . ': not invalidated yet');
+            $dispatcher->dispatch(new Event(), WorkerBoundaryResetListener::MESSENGER_HANDLED);
+
+            $invalidator->invalidate();
+            $dispatcher->dispatch(new Event(), WorkerBoundaryResetListener::MESSENGER_RECEIVED);
+            self::assertSame($expected, $this->settings($kernel)->getString($section . '.' . $name), 'message #' . $i);
+            $dispatcher->dispatch(new Event(), WorkerBoundaryResetListener::MESSENGER_HANDLED);
+        }
+
+        $this->writer($kernel)->writeRows([new StoredSettingRow('general', 'site_name', 'written', false, null, new DateTimeImmutable())]);
+        $dispatcher->dispatch(new Event(), WorkerBoundaryResetListener::MESSENGER_RECEIVED);
+        self::assertSame('written', $this->settings($kernel)->getString('general.site_name'));
     }
 
     private function writer(InstanceSettingsTestKernel $kernel): SettingRowWriterInterface

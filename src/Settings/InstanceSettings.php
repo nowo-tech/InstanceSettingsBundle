@@ -6,6 +6,8 @@ namespace Nowo\InstanceSettingsBundle\Settings;
 
 use DateTimeImmutable;
 use LogicException;
+use Nowo\InstanceSettingsBundle\Cache\CachedSettingRow;
+use Nowo\InstanceSettingsBundle\Cache\SettingsProcessCache;
 use Nowo\InstanceSettingsBundle\Entity\SettingValue;
 use Nowo\InstanceSettingsBundle\Event\AfterCommitEventDispatcher;
 use Nowo\InstanceSettingsBundle\Event\SettingsChangedEvent;
@@ -27,6 +29,7 @@ use Nowo\InstanceSettingsBundle\File\SettingFileStoreInterface;
 use Nowo\InstanceSettingsBundle\File\SettingFileUrls;
 use Nowo\InstanceSettingsBundle\File\StoredSettingFile;
 use Nowo\InstanceSettingsBundle\Repository\SectionLock;
+use Nowo\InstanceSettingsBundle\Repository\SettingsSnapshotReaderInterface;
 use Nowo\InstanceSettingsBundle\Repository\SettingValueRepositoryInterface;
 use Nowo\InstanceSettingsBundle\Repository\StoredSecretStateInterface;
 use Nowo\InstanceSettingsBundle\Runtime\RuntimeSettingAdminGuard;
@@ -68,10 +71,15 @@ use const JSON_PRESERVE_ZERO_FRACTION;
  * by {@see reset()} and after every save. Outside HTTP (Messenger message, console command) the memo lives for one unit
  * of work: {@see WorkerBoundaryResetListener} calls {@see reset()} at every boundary, also when the services resetter
  * does not run.
+ *
+ * 1.27 (`process_cache.enabled`, opt-in): the memo of a unit is filled from {@see SettingsProcessCache}, a process-level
+ * snapshot re-validated against a shared generation token (one cache read and no SQL per unit while nothing changed).
+ * Its rows are plain data ({@see CachedSettingRow}, the secret column as stored); a secret is decrypted on every
+ * {@see getSecret()} call and never memoized.
  */
 final class InstanceSettings implements InstanceSettingsInterface, SnapshotSettingsWriterInterface, ResetInterface
 {
-    /** @var array<string, array<string, SettingValue>>|null section => field => row */
+    /** @var array<string, array<string, CachedSettingRow|SettingValue>>|null section => field => row */
     private ?array $rows = null;
 
     /** @var WeakReference<Request>|null main request the memo belongs to (null outside HTTP) */
@@ -95,6 +103,9 @@ final class InstanceSettings implements InstanceSettingsInterface, SnapshotSetti
      *                                                     section that declares one)
      * @param string $snapshotKey keys the fingerprints of {@see self::snapshot()} (1.19: `%kernel.secret%`)
      * @param RuntimeSettingAdminGuard|null $runtimeSettings 1.20: the validators of the registered runtime settings
+     * @param SettingsProcessCache|null $processCache 1.27: the process-level snapshot (`process_cache.enabled`; used
+     *                                                only with a repository that implements
+     *                                                {@see SettingsSnapshotReaderInterface})
      */
     public function __construct(
         private readonly SettingValueRepositoryInterface $repository,
@@ -110,6 +121,7 @@ final class InstanceSettings implements InstanceSettingsInterface, SnapshotSetti
         private readonly ?SecretExpiryStoreInterface $expiryStore = null,
         private readonly string $snapshotKey = '',
         private readonly ?RuntimeSettingAdminGuard $runtimeSettings = null,
+        private readonly ?SettingsProcessCache $processCache = null,
     ) {
     }
 
@@ -232,7 +244,8 @@ final class InstanceSettings implements InstanceSettingsInterface, SnapshotSetti
             throw new LogicException(sprintf('Instance setting "%s" is not a secret: read it with get().', $key));
         }
 
-        $secret = ($this->rows()[$section][$name] ?? null)?->getSecret();
+        $row    = $this->rows()[$section][$name] ?? null;
+        $secret = $row instanceof CachedSettingRow ? $this->processCache?->secret($row) : $row?->getSecret();
 
         return $secret === null || $secret === '' ? null : $secret;
     }
@@ -661,7 +674,7 @@ final class InstanceSettings implements InstanceSettingsInterface, SnapshotSetti
      * Fingerprints of a section as its form shows it (1.19): every field, and the expiry date of every expiring secret.
      *
      * @param array<string, SettingField> $fields
-     * @param array<string, SettingValue> $rows stored rows by field name
+     * @param array<string, CachedSettingRow|SettingValue> $rows stored rows by field name
      * @param array<string, SecretExpiryRecord> $dates stored expiry dates by field name
      * @param bool $locked inside the unit, under the section lock: the stored secrets are read with a locking read
      *
@@ -700,14 +713,16 @@ final class InstanceSettings implements InstanceSettingsInterface, SnapshotSetti
     /**
      * What a secret's fingerprint is made of (audit QQ-L-1): never its plaintext. The stored (encrypted) form when the
      * repository gives it and it differs from the plaintext (a new ciphertext on every write), else the row's id and
-     * time; '' without a row.
+     * time; '' without a row. 1.27: a {@see CachedSettingRow} is compared through its decrypted column (what a loaded
+     * entity holds), so the fingerprint is the same as with the entity.
      */
-    private function secretState(?SettingValue $row, ?string $stored): string
+    private function secretState(SettingValue|CachedSettingRow|null $row, ?string $stored): string
     {
-        if (!$row instanceof SettingValue) {
+        if ($row === null) {
             return '';
         }
-        if ($stored !== null && $stored !== $row->getSecretValue()) {
+        $held = $row instanceof SettingValue ? $row->getSecretValue() : ($row->storedSecret === null ? null : $this->processCache?->decryptedColumn($row->storedSecret));
+        if ($stored !== null && $stored !== $held) {
             return 'c:' . $stored;
         }
 
@@ -995,9 +1010,9 @@ final class InstanceSettings implements InstanceSettingsInterface, SnapshotSetti
     /**
      * Effective value of a field for its stored row (or none).
      */
-    private function effectiveFrom(SettingField $field, ?SettingValue $row): bool|float|int|string|null
+    private function effectiveFrom(SettingField $field, SettingValue|CachedSettingRow|null $row): bool|float|int|string|null
     {
-        if (!$row instanceof SettingValue) {
+        if ($row === null) {
             return $field->default;
         }
 
@@ -1028,7 +1043,9 @@ final class InstanceSettings implements InstanceSettingsInterface, SnapshotSetti
     }
 
     /**
-     * @return array<string, array<string, SettingValue>>
+     * The rows of the current unit of work: memoized per unit; 1.27 filled from the process snapshot when enabled.
+     *
+     * @return array<string, array<string, CachedSettingRow|SettingValue>>
      */
     private function rows(): array
     {
@@ -1039,8 +1056,12 @@ final class InstanceSettings implements InstanceSettingsInterface, SnapshotSetti
 
         $this->files = [];
         $rows        = [];
-        foreach ($this->repository->findAll() as $row) {
-            $rows[$row->getSection()][$row->getName()] = $row;
+        if ($this->processCache instanceof SettingsProcessCache && $this->repository instanceof SettingsSnapshotReaderInterface) {
+            $rows = $this->processCache->rows($this->repository);
+        } else {
+            foreach ($this->repository->findAll() as $row) {
+                $rows[$row->getSection()][$row->getName()] = $row;
+            }
         }
 
         $this->rowsRequest = $request instanceof Request ? WeakReference::create($request) : null;

@@ -3,6 +3,7 @@
 ## Table of contents
 
 - [Unreleased](#unreleased)
+  - [Opt in: process cache (`process_cache.enabled`)](#opt-in-process-cache-process_cacheenabled)
 - [To 1.26.0](#to-1260)
 - [To 1.25.1](#to-1251)
   - [`visible-when` moves from the page root into the section](#visible-when-moves-from-the-page-root-into-the-section)
@@ -60,6 +61,47 @@
   - [Breaking changes](#breaking-changes)
 
 ## Unreleased
+
+No change is needed: the new process cache is off by default and 1.26 behaviour is unchanged.
+
+### Opt in: process cache (`process_cache.enabled`)
+
+```yaml
+# config/packages/cache.yaml — a pool every process of the store shares (Redis, Memcached, a DB adapter…)
+framework:
+    cache:
+        pools:
+            cache.instance_settings: { adapter: cache.app, default_lifetime: 86400 }
+
+# config/packages/nowo_instance_settings.yaml
+nowo_instance_settings:
+    process_cache:
+        enabled: true                    # literal boolean
+        pool: cache.instance_settings
+```
+
+1. The pool must be **shared** by every process / server that writes or reads the store. An `apcu` or `array` pool is
+   local to one process (or one server): the container logs a warning, and writes of another process are only seen
+   after `max_age`.
+2. A change that bypasses the bundle (raw SQL, a Doctrine migration touching `instance_setting_value`, a database
+   restore by hand, `nowo:site-backup:db-import` or `nowo:site-backup:restore-chain`) must be followed by
+   `bin/console nowo:instance-settings:cache:invalidate` (or a call to `InstanceSettingsCacheInvalidatorInterface`);
+   otherwise it is seen after `max_age` (default 300 s). Add the command to your deploy after the migrations.
+3. A restore from the SiteBackupBundle panel or `nowo:site-backup:restore` invalidates the cache on its own.
+4. Optionally, with runtime settings: `runtime_setting.version_token: generation` (no SQL per version check; inside a
+   transaction of the storage connection the section token is used).
+5. A filesystem pool is per server: with several servers use Redis, Memcached or a database adapter. A chain pool must
+   not start with APCu or the array adapter (the build warns).
+6. Stored secrets that do not decrypt (wrong or rotated key, corrupted row): without the cache, DoctrineEncrypt's
+   `on_decrypt_failure` applied when the rows were loaded, so `throw` failed **every** settings read of the request.
+   With the cache the policy applies to the secret that is read: `keep` / `null` read it as unset and log a warning
+   (exception class only), `throw` throws `DecryptionFailedException` from `getSecret()` of that field only; the
+   other settings stay readable. The stored / not stored state shown in the admin never throws.
+7. On a primary / read-replica connection the snapshot query runs on the primary, and the connection then stays on
+   the primary for the rest of the unit (DBAL's rule after a primary read).
+
+No schema change and no migration. To leave, set `enabled: false` (the token is not read again; delete it with the
+command if you enable the cache later after raw changes).
 
 ## To 1.26.0
 

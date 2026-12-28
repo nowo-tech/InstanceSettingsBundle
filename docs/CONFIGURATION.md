@@ -24,6 +24,7 @@
 - [brand](#brand)
   - [Error page illustrations (1.13)](#error-page-illustrations-113)
 - [Runtime settings (1.20)](#runtime-settings-120)
+- [Process cache (1.27)](#process-cache-127)
 - [The bundle's own settings (REQ-RUNTIME-004)](#the-bundles-own-settings-req-runtime-004)
 - [Expiring secrets (1.17)](#expiring-secrets-117)
   - [Default expiry notifier (1.21, `expiring_secrets.notify`)](#default-expiry-notifier-121-expiring_secretsnotify)
@@ -124,9 +125,18 @@ nowo_instance_settings:
     conflict_response:                 # 1.22: lock conflicts on the bundle's routes (REQ-RUNTIME-003)
         status: null                   # 409 | 503; null = transaction-doctrine's conflict_response, else 409
         retry_after: null              # Retry-After of CONFLICT_001 without a hint; null = transaction-doctrine's, else 1
+    process_cache:                     # 1.27: process snapshot of the rows, re-validated by a shared generation token
+        enabled: false                 # opt-in (literal boolean)
+        pool: cache.app                # PSR-6 pool id shared by every process of the store (not apcu / array)
+        token_ttl: 86400               # seconds the generation token lives in the pool
+        max_age: 300                   # seconds a process keeps its snapshot without a token change (0 = no bound)
+        max_bytes: 1048576             # estimated snapshot size above which rows are read per unit (as in 1.26)
+    runtime_setting:
+        enabled: false                 # 1.20: see Runtime settings
+        version_token: section         # 1.27: section | generation (needs process_cache.enabled)
 ```
 
-Unknown keys are rejected. Security switches (`web_ui.enabled`, `security.allow_unauthenticated`, `portability.web_ui`, `portability.sealed_secrets`), `files.enabled`, `brand.enabled`, `expiring_secrets.enabled` (1.17) and `expiring_secrets.notify.enabled` (1.21) must be literal booleans: `%env(bool:…)%` placeholders are refused because they would read as `true` while the container is built. Set `files.enabled` and `brand.enabled` in the host's `nowo_instance_settings` config (or from a bundle that prepends before InstanceSettings): they are read in InstanceSettings' own prepend step to map the file entity, and since 1.5 a value prepended later makes the container refuse to compile with a clear message (audit IO-I10; 1.4 failed later, with a Doctrine mapping error on the first image save).
+Unknown keys are rejected. Security switches (`web_ui.enabled`, `security.allow_unauthenticated`, `portability.web_ui`, `portability.sealed_secrets`), `files.enabled`, `brand.enabled`, `expiring_secrets.enabled` (1.17), `expiring_secrets.notify.enabled` (1.21) and `process_cache.enabled` (1.27) must be literal booleans: `%env(bool:…)%` placeholders are refused because they would read as `true` while the container is built. Set `files.enabled` and `brand.enabled` in the host's `nowo_instance_settings` config (or from a bundle that prepends before InstanceSettings): they are read in InstanceSettings' own prepend step to map the file entity, and since 1.5 a value prepended later makes the container refuse to compile with a clear message (audit IO-I10; 1.4 failed later, with a Doctrine mapping error on the first image save).
 
 ## doctrine
 
@@ -947,6 +957,46 @@ ids: section version tokens, rotation with a previous value and a UTC expiry, th
 settings with their own validator. Maps two tables (migrate when you enable it). See
 [USAGE](USAGE.md#runtime-settings-120) and [HIGH-LOAD](HIGH-LOAD.md#runtime-settings-120).
 
+## Process cache (1.27)
+
+```yaml
+framework:
+    cache:
+        pools:
+            cache.instance_settings: { adapter: cache.app, default_lifetime: 86400 }
+
+nowo_instance_settings:
+    process_cache:
+        enabled: true
+        pool: cache.instance_settings
+        max_age: 300
+        max_bytes: 1048576
+    runtime_setting:
+        version_token: generation   # optional; only with runtime_setting.enabled
+```
+
+Off by default. With `true`, a long-lived process keeps one snapshot of the committed rows (secret columns as stored,
+never decrypted) and checks one key of `pool` at the start of every unit (request, message, command) instead of reading
+the table. Every write path of the bundle deletes the key after its commit; the next unit of every process reloads
+once. A failing pool falls back to the per-unit read of 1.26.
+
+- `pool`: a service id implementing `Psr\Cache\CacheItemPoolInterface`, **shared** by all processes and servers of the
+  store. A missing service fails the build; `cache.adapter.apcu` / `cache.adapter.array`, also as the front tier of a
+  chain, log a container warning (local to one process or server). A filesystem pool serves one server only.
+- `token_ttl`: lifetime of the token in the pool; when it expires, every process reloads once.
+- `max_age`: a process reloads after this many seconds even if the token did not change, so a change the bundle did not
+  see (raw SQL, migration, manual restore) is visible after at most `max_age`. `0` keeps the snapshot until the token
+  changes.
+- `max_bytes`: above this estimated size the snapshot is not kept (one warning per token) and the rows are read per unit.
+- `runtime_setting.version_token: generation`: the runtime-setting version token is `g:<token>` (one pool read, no SQL);
+  any write of any section changes it; inside a transaction of the storage connection the section token is used. The
+  default `section` keeps the per-section tokens of 1.20. `generation` with
+  runtime settings enabled and `process_cache.enabled: false` fails the build.
+
+After a change that bypasses the bundle, run `bin/console nowo:instance-settings:cache:invalidate` (exit 1 when the
+pool refuses the delete) or call `Nowo\InstanceSettingsBundle\Cache\InstanceSettingsCacheInvalidatorInterface::invalidate()`.
+With SiteBackupBundle installed, its restore events invalidate on their own. See [HIGH-LOAD](HIGH-LOAD.md#process-cache-127).
+
 ## The bundle's own settings (REQ-RUNTIME-004)
 
 **None DB-capable; every setting of `nowo_instance_settings` is env-only, so the bundle has no settings port for its
@@ -972,6 +1022,7 @@ secrets may leave the instance, how long deleted data is kept). So every key is 
 | `expiring_secrets.thresholds`, `expiring_secrets.warning`, `expiring_secrets.warning_days`, `expiring_secrets.timezone`, `expiring_secrets.notify.days`, `expiring_secrets.notify.roles`, `expiring_secrets.notify.recipient_provider`, `expiring_secrets.notify.channels.*`, `expiring_secrets.notify.notify_kit.*` | list / bool / int / string | see [Expiring secrets](#expiring-secrets-117) | no | yes | **security control**: the expiry alerts of the stored secrets and who receives them; validated together when the container is built |
 | `expiring_secrets.notify.mail_template`, `expiring_secrets.notify.mail_from`, `expiring_secrets.notify.link_route`, `expiring_secrets.notify.fallback_link_route` | string\|null | see [Default expiry notifier](#default-expiry-notifier-121-expiring_secretsnotify) | no | yes | wiring of the reminder mail; the sender falls back to MailKit, which serves it from its own settings |
 | `conflict_response.status`, `conflict_response.retry_after` | int\|null | `null` | no | yes | wiring of the lock-conflict answer |
+| `process_cache.*`, `runtime_setting.version_token` | bool / string / int / enum | see [Process cache](#process-cache-127) | no | yes | compile-time wiring of the read path (which services and pool exist); the cache must be known before any setting is read |
 | `brand.fallback_provider`, `brand.preset_picker`, `brand.defaults.*`, `brand.extra_images`, `brand.error_illustrations.*` | string / enum / map | see [brand](#brand) | no | yes | the defaults shown **while nothing is stored**: the stored brand values are already the database path, so these stay the configured fallback |
 | `files.crop.*`, `web_ui.unlayered_styles`, `web_ui.section_layout`, `web_ui.section_group_parameter`, `web_ui.section_icons`, `web_ui.navigation_hidden` | map / bool / enum / string | see [web_ui](#web_ui) and [files](#files) | no | yes | presentation of the admin UI |
 

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Nowo\InstanceSettingsBundle\Runtime;
 
 use DateTimeImmutable;
+use Nowo\InstanceSettingsBundle\Cache\SettingsCacheInvalidationObserver;
 use Nowo\InstanceSettingsBundle\Event\SettingsChangedEvent;
 use Nowo\InstanceSettingsBundle\Exception\InvalidSettingValueException;
 use Nowo\InstanceSettingsBundle\Exception\UnknownSettingException;
@@ -65,6 +66,9 @@ final readonly class InstanceSettingsRuntimeWriter implements RuntimeSettingWrit
      * @param SettingValueRepositoryInterface $repository the settings repository (its unit of work and section lock)
      * @param InstanceSettingsInterface $settings writes the value (field rules, encryption, after-commit event and audit)
      * @param SecretExpiryStoreInterface|null $expiryStore the 1.17 expiry dates (kept on a write of an expiring secret)
+     * @param SettingsCacheInvalidationObserver|null $cacheInvalidation 1.27 (`version_token: generation`): a purge of
+     *                                                                  previous values changes the contract values,
+     *                                                                  so it invalidates the generation token too
      */
     public function __construct(
         private SettingValueRepositoryInterface $repository,
@@ -75,6 +79,7 @@ final readonly class InstanceSettingsRuntimeWriter implements RuntimeSettingWrit
         private ?ClockInterface $clock = null,
         ?LoggerInterface $logger = null,
         private ?SecretExpiryStoreInterface $expiryStore = null,
+        private ?SettingsCacheInvalidationObserver $cacheInvalidation = null,
     ) {
         $this->logger = $logger ?? new NullLogger();
     }
@@ -142,6 +147,10 @@ final readonly class InstanceSettingsRuntimeWriter implements RuntimeSettingWrit
                 }
             }
             $this->tables->bump(array_keys($deleted));
+            if ($deleted !== []) {
+                // 1.27: inside the unit: the generation token is deleted after its commit.
+                $this->cacheInvalidation?->rowsWritten(true);
+            }
 
             return array_sum($deleted);
         });
