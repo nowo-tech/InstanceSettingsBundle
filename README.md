@@ -10,7 +10,7 @@
 
 This bundle is **FrankenPHP worker mode friendly**.
 
-Reads cost one query per request and are memoized for the current main request only, so a saved change applies on the next request in every worker, also when the kernel is not reset between requests. See [docs/FRANKENPHP-WORKER-AUDIT.md](docs/FRANKENPHP-WORKER-AUDIT.md).
+Reads cost one query per request and are memoized for the current main request only, so a saved change applies on the next request in every worker, also when the kernel is not reset between requests. Since 1.27 an opt-in process cache (`process_cache.enabled`) keeps the committed rows between requests behind a shared generation token, deleted after every write ([HIGH-LOAD](docs/HIGH-LOAD.md#process-cache-127)). See [docs/FRANKENPHP-WORKER-AUDIT.md](docs/FRANKENPHP-WORKER-AUDIT.md).
 
 ## Features
 

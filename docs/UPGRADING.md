@@ -3,6 +3,7 @@
 ## Table of contents
 
 - [Unreleased](#unreleased)
+  - [Opt in: process cache (`process_cache.enabled`)](#opt-in-process-cache-process_cacheenabled)
 - [To 1.26.0](#to-1260)
 - [To 1.25.1](#to-1251)
   - [`visible-when` moves from the page root into the section](#visible-when-moves-from-the-page-root-into-the-section)
@@ -60,6 +61,37 @@
   - [Breaking changes](#breaking-changes)
 
 ## Unreleased
+
+No change is needed: the new process cache is off by default and 1.26 behaviour is unchanged.
+
+### Opt in: process cache (`process_cache.enabled`)
+
+```yaml
+# config/packages/cache.yaml — a pool every process of the store shares (Redis, Memcached, a DB adapter…)
+framework:
+    cache:
+        pools:
+            cache.instance_settings: { adapter: cache.app, default_lifetime: 86400 }
+
+# config/packages/nowo_instance_settings.yaml
+nowo_instance_settings:
+    process_cache:
+        enabled: true                    # literal boolean
+        pool: cache.instance_settings
+```
+
+1. The pool must be **shared** by every process / server that writes or reads the store. An `apcu` or `array` pool is
+   local to one process (or one server): the container logs a warning, and writes of another process are only seen
+   after `max_age`.
+2. A change that bypasses the bundle (raw SQL, a Doctrine migration touching `instance_setting_value`, a database
+   restore by hand, `nowo:site-backup:db-import` or `nowo:site-backup:restore-chain`) must be followed by
+   `bin/console nowo:instance-settings:cache:invalidate` (or a call to `InstanceSettingsCacheInvalidatorInterface`);
+   otherwise it is seen after `max_age` (default 300 s). Add the command to your deploy after the migrations.
+3. A restore from the SiteBackupBundle panel or `nowo:site-backup:restore` invalidates the cache on its own.
+4. Optionally, with runtime settings: `runtime_setting.version_token: generation` (no SQL per version check).
+
+No schema change and no migration. To leave, set `enabled: false` (the token is not read again; delete it with the
+command if you enable the cache later after raw changes).
 
 ## To 1.26.0
 

@@ -19,6 +19,7 @@ FrankenPHP worker mode with the kernel **not** reset between requests, RoadRunne
 - [Exact keys](#exact-keys)
 - [Database settings](#database-settings)
 - [Runtime settings (1.20)](#runtime-settings-120)
+- [Process cache (1.27)](#process-cache-127)
 - [Tests](#tests)
 
 ## One unit of work per write
@@ -138,7 +139,8 @@ section lock. In PHP the same merge is `SnapshotSettingsWriterInterface::snapsho
   message boundary even without `kernel.reset`.
 
 A value another process saves while a request is running is seen by the next request (a request reads one consistent
-view of the settings).
+view of the settings). With the [process cache](#process-cache-127) (1.27) the memo is filled from the process snapshot
+instead of the table; the rules above are unchanged.
 
 ## Lock conflicts: 409 + CONFLICT codes
 
@@ -231,6 +233,59 @@ With `runtime_setting.enabled` (nowo-tech/runtime-setting-contract):
 - **One connection.** The settings repository and the runtime-setting tables must share a connection; the writer
   refuses a repository whose unit of work runs elsewhere (audit QZ-L-5).
 - **UTC.** Rotation expiries are stored as UTC wall-clock time, whatever the PHP timezone of the CLI and the workers.
+
+## Process cache (1.27)
+
+Without it every unit of work (request, Messenger message, command) runs one full read of `instance_setting_value`
+(about 1.4 ms on Beacon). With `process_cache.enabled: true` a long-lived process keeps the committed rows between
+units and checks one key of a shared PSR-6 pool instead:
+
+```yaml
+framework:
+    cache:
+        pools:
+            cache.instance_settings: { adapter: cache.app, default_lifetime: 86400 }   # cache.app = Redis on Beacon
+
+nowo_instance_settings:
+    process_cache: { enabled: true, pool: cache.instance_settings }
+```
+
+- **Generation token.** `nowo_instance_settings.gen.v1.<hash of database + table>` holds a random 128-bit value (never a
+  counter, so a deleted and re-created key never repeats an old value). On a miss the process saves a new token
+  **before** it reads the rows: a write that commits during the read deletes that token again, so the snapshot is never
+  published under a token that outlives the write.
+- **Invalidation after commit.** Every write path of the bundle (section save, `saveSince`, the row writer, the import,
+  the seed file and fallback seeders, the runtime-setting writer and `purgeExpired()`) deletes the key: at once when no
+  transaction is open, on the **outermost commit** when the write ran inside one. A rollback (also of a savepoint)
+  deletes nothing. The next unit of every process reloads once.
+- **Inside a transaction.** After a write in an open transaction, the rest of that unit reads past the snapshot (its
+  own uncommitted rows, as in 1.26). A load inside a transaction is used for that unit only and never kept.
+- **Secrets.** The snapshot keeps the secret column as stored (ciphertext); a secret is decrypted for each call that
+  asks for it and never held in the clear. A column that does not decrypt reads as no secret (as in 1.26).
+- **Bounds.** `max_age` (300 s) bounds a change the bundle did not see; `max_bytes` (1 MiB) bounds the memory of a
+  process (larger tables are read per unit, one warning per token). Memory stays flat over thousands of units
+  (`ProcessCacheTest`).
+- **Pool failures.** A read or save that fails or throws reads per unit (1.26 behaviour) and logs a warning. A delete
+  that fails logs **critical**: other processes keep their snapshot until `max_age`; run the invalidate command once
+  the pool is back.
+- **Local pools.** `apcu` / `array` pools are per process or per server: the build logs a warning and only `max_age`
+  bounds the writes of other processes. Use a shared pool (Redis, Memcached, PDO) in production.
+
+**Changes that bypass the bundle** must be followed by an invalidation, or they show after at most `max_age`:
+
+| Change | Invalidation |
+| --- | --- |
+| Raw SQL on `instance_setting_value`, a Doctrine migration touching it | `bin/console nowo:instance-settings:cache:invalidate` (put it in the deploy after `doctrine:migrations:migrate`) |
+| SiteBackupBundle restore from its panel or `nowo:site-backup:restore` | automatic (`RestoreCompletedEvent` / `RestoreFailedEvent` listener, only when SiteBackupBundle is installed) |
+| `nowo:site-backup:restore-chain`, `nowo:site-backup:db-import` (no restore event in SiteBackupBundle ≤ 1.43) | the command, after the restore |
+| A manual database restore, a copy from another instance | the command |
+| Host code | `InstanceSettingsCacheInvalidatorInterface::invalidate()` after its commit |
+
+The command exits 1 when the pool refuses the delete and is a no-op when the cache is off.
+
+**Runtime settings.** `runtime_setting.version_token: generation` uses `g:<token>` as the runtime-setting version token:
+the version check is one pool read with no SQL, and any write of the store changes it (coarser than the per-section
+tokens of the default `section`).
 
 ## Tests
 
