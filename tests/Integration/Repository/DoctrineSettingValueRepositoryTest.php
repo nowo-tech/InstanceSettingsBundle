@@ -6,16 +6,24 @@ namespace Nowo\InstanceSettingsBundle\Tests\Integration\Repository;
 
 use DateTimeImmutable;
 use Doctrine\DBAL\Connection;
+use Doctrine\DBAL\Connections\PrimaryReadReplicaConnection;
+use Doctrine\DBAL\DriverManager;
 use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\ORM\Mapping\ClassMetadata;
+use Doctrine\ORM\Tools\SchemaTool;
 use Doctrine\Persistence\ManagerRegistry;
 use Doctrine\Persistence\ObjectManager;
 use LogicException;
 use Nowo\InstanceSettingsBundle\Entity\SettingValue;
 use Nowo\InstanceSettingsBundle\Repository\DoctrineSettingValueRepository;
 use Nowo\InstanceSettingsBundle\Repository\SettingValueRepositoryInterface;
+use Nowo\InstanceSettingsBundle\Tests\Integration\Kernel\InstanceSettingsTestKernel;
 use Nowo\InstanceSettingsBundle\Tests\Integration\Kernel\KernelTestCase;
+use Symfony\Component\Filesystem\Filesystem;
 use Throwable;
+
+use function bin2hex;
+use function random_bytes;
 
 /**
  * Real Doctrine storage: one query for every read of a request, refreshed rows (worker-safe), transactions, closed
@@ -112,6 +120,45 @@ final class DoctrineSettingValueRepositoryTest extends KernelTestCase
         $registry->method('getManagerForClass')->willReturn($manager);
 
         self::assertSame('app|db-primary|3306||app_instance_setting_value', (new DoctrineSettingValueRepository($registry))->snapshotIdentity());
+    }
+
+    public function testTheSnapshotIsReadOnThePrimaryOfAPrimaryReplicaConnection(): void
+    {
+        $kernel   = $this->bootKernel();
+        $doctrine = $this->container($kernel)->get('doctrine');
+        self::assertInstanceOf(ManagerRegistry::class, $doctrine);
+        $host = $doctrine->getManager();
+        self::assertInstanceOf(EntityManagerInterface::class, $host);
+        $metadata = $host->getClassMetadata(SettingValue::class);
+        $base     = InstanceSettingsTestKernel::baseDir() . '/replica_' . bin2hex(random_bytes(4));
+        (new Filesystem())->mkdir($base);
+        // The replica has no table: a snapshot read there would fail.
+        $connection = DriverManager::getConnection([
+            'wrapperClass' => PrimaryReadReplicaConnection::class,
+            'driver'       => 'pdo_sqlite',
+            'primary'      => ['path' => $base . '/primary.sqlite'],
+            'replica'      => [['path' => $base . '/replica.sqlite']],
+        ]);
+        self::assertInstanceOf(PrimaryReadReplicaConnection::class, $connection);
+        $connection->ensureConnectedToPrimary();
+        foreach ((new SchemaTool($host))->getCreateSchemaSql([$metadata]) as $sql) {
+            $connection->executeStatement($sql);
+        }
+        $connection->executeStatement('INSERT INTO ' . $metadata->getTableName() . " (section, name, value, secret_value, updated_at) VALUES ('general', 'site_name', '\"Acme\"', NULL, '2026-12-28 10:00:00')");
+        $connection->close();
+        self::assertFalse($connection->isConnectedToPrimary());
+
+        $manager = $this->createStub(EntityManagerInterface::class);
+        $manager->method('getConnection')->willReturn($connection);
+        $manager->method('getClassMetadata')->willReturn($metadata);
+        $registry = $this->createStub(ManagerRegistry::class);
+        $registry->method('getManagerForClass')->willReturn($manager);
+
+        $rows = (new DoctrineSettingValueRepository($registry))->loadSnapshotRows();
+        self::assertCount(1, $rows);
+        self::assertSame('Acme', $rows[0]->value);
+        self::assertTrue($connection->isConnectedToPrimary());
+        $connection->close();
     }
 
     public function testNonOrmManagerIsRefused(): void

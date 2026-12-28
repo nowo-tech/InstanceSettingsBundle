@@ -641,14 +641,22 @@ final class NowoInstanceSettingsExtension extends Extension implements PrependEx
 
         $container->setAlias(self::PROCESS_CACHE_POOL_ID, $cache['pool']);
         // Told by the middleware about the real transactions: the token is deleted after the outermost commit.
-        $container->setDefinition(SettingsCacheInvalidationObserver::class, (new Definition(SettingsCacheInvalidationObserver::class, [
+        $observer = (new Definition(SettingsCacheInvalidationObserver::class, [
             new Reference(SettingsGeneration::class),
             new ServiceClosureArgument(new Reference(SettingsProcessCache::class, ContainerInterface::IGNORE_ON_UNINITIALIZED_REFERENCE)),
-        ]))->addTag('kernel.reset', ['method' => 'reset']));
+        ]))->addTag('kernel.reset', ['method' => 'reset']);
+        // Audit ZRL-L1: the end of every unit flushes an untracked write, also where kernel.reset never runs.
+        foreach (WorkerBoundaryResetListener::END_EVENTS as $event) {
+            $observer->addTag('kernel.event_listener', ['event' => $event, 'method' => 'onUnitEnd', 'priority' => WorkerBoundaryResetListener::END_PRIORITY]);
+        }
+        $container->setDefinition(SettingsCacheInvalidationObserver::class, $observer);
         $container->getDefinition(FileStoreTransactionMiddleware::class)->addArgument(new Reference(SettingsCacheInvalidationObserver::class));
         self::setTrailingArgument($container->getDefinition(DoctrineSettingValueRepository::class), 6, new Reference(SettingsCacheInvalidationObserver::class));
+        // The on_decrypt_failure policy (argument 1) is copied from DoctrineEncrypt by ProcessCachePoolPass.
         $container->setDefinition(StoredSecretDecoder::class, new Definition(StoredSecretDecoder::class, [
             new Reference(EncryptUtil::UTIL_NAME, ContainerInterface::NULL_ON_INVALID_REFERENCE),
+            StoredSecretDecoder::ON_FAILURE_KEEP,
+            new Reference('logger', ContainerInterface::NULL_ON_INVALID_REFERENCE),
         ]));
         // Not tagged kernel.reset, not in WorkerBoundaryResetListener (versioned cross-request holder).
         $container->setDefinition(SettingsProcessCache::class, new Definition(SettingsProcessCache::class, [

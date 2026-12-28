@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Nowo\InstanceSettingsBundle\Repository;
 
 use DateTimeImmutable;
+use Doctrine\DBAL\Connections\PrimaryReadReplicaConnection;
 use Doctrine\DBAL\LockMode;
 use Doctrine\DBAL\Platforms\AbstractMySQLPlatform;
 use Doctrine\DBAL\Platforms\PostgreSQLPlatform;
@@ -161,7 +162,8 @@ final class DoctrineSettingValueRepository implements SettingValueRepositoryInte
 
     /**
      * Every stored setting row as plain data (1.27, `process_cache`): one DBAL query on the connection of the manager that
-     * maps the entity (no private manager is built, no row is hydrated, no secret is decrypted). The reserved sections (lock
+     * maps the entity (no private manager is built, no row is hydrated, no secret is decrypted), on the primary of a
+     * primary / read-replica connection (the connection then stays on the primary, DBAL's rule). The reserved sections (lock
      * sentinels) are left out by the query; a value that is not a JSON scalar reads as null (the field default).
      */
     public function loadSnapshotRows(): array
@@ -169,10 +171,15 @@ final class DoctrineSettingValueRepository implements SettingValueRepositoryInte
         $source     = $this->entityManager->source();
         $metadata   = $source->getClassMetadata(SettingValue::class);
         $connection = $source->getConnection();
-        $platform   = $connection->getDatabasePlatform();
-        $section    = $metadata->getColumnName('section');
-        $name       = $metadata->getColumnName('name');
-        $records    = $connection->fetchAllAssociative(sprintf(
+        if ($connection instanceof PrimaryReadReplicaConnection) {
+            // Audit ZRL-L3: the snapshot is shared through the token for every process; a lagging replica would publish
+            // rows older than the commit that deleted the token.
+            $connection->ensureConnectedToPrimary();
+        }
+        $platform = $connection->getDatabasePlatform();
+        $section  = $metadata->getColumnName('section');
+        $name     = $metadata->getColumnName('name');
+        $records  = $connection->fetchAllAssociative(sprintf(
             'SELECT %1$s AS id, %2$s AS section, %3$s AS name, %4$s AS value, %5$s AS secret, %6$s AS updated_at FROM %7$s WHERE %2$s NOT IN (?, ?, ?, ?) ORDER BY %2$s ASC, %3$s ASC',
             $metadata->getSingleIdentifierColumnName(),
             $section,

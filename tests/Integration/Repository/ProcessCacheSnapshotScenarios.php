@@ -20,6 +20,9 @@ use Nowo\InstanceSettingsBundle\Settings\InstanceSettings;
 use Nowo\InstanceSettingsBundle\Tests\Database\ProcessCacheDatabaseTest;
 use Nowo\InstanceSettingsBundle\Tests\Integration\Kernel\InstanceSettingsTestKernel;
 use Nowo\InstanceSettingsBundle\Tests\Support\ProcessCacheKernelFactory;
+use Nowo\RuntimeSettingContract\Contract\RuntimeSettingRegistry;
+use Nowo\RuntimeSettingContract\Contract\RuntimeSettingResolver;
+use Nowo\RuntimeSettingContract\Contract\RuntimeSettingUpdater;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\DependencyInjection\ContainerInterface;
 use Symfony\Component\EventDispatcher\EventDispatcherInterface;
@@ -39,6 +42,9 @@ use function str_contains;
 abstract class ProcessCacheSnapshotScenarios extends TestCase
 {
     private const SECRET = 'REDACTED-TEST-snapshot-secret';
+
+    /** Runtime settings with the generation token as version token. */
+    protected const GENERATION = ['runtime_setting' => ['enabled' => true, 'version_token' => 'generation']];
 
     /** @var list<InstanceSettingsTestKernel> */
     private array $kernels = [];
@@ -127,6 +133,48 @@ abstract class ProcessCacheSnapshotScenarios extends TestCase
         self::assertSame(self::SECRET, $this->settings($b)->getSecret('mailer.dsn'));
     }
 
+    /**
+     * Audit ZRL-H1 (2): a value written and resolved inside a transaction that then rolls back. With the live generation
+     * token as version, the resolver published it in the shared value cache and every process served it.
+     */
+    public function testARolledBackValueResolvedInsideItsTransactionIsNeverShared(): void
+    {
+        $a = $this->kernel(true, self::GENERATION, true);
+        $b = $this->kernel(false, self::GENERATION, true);
+        $this->updater($a)->set('chat.retention_days', '10', 'cli:test');
+
+        $connection = $this->connection($a);
+        $connection->beginTransaction();
+        $this->settings($a)->save('chat', ['retention_days' => 99]);
+        self::assertSame(99, $this->resolve($a), 'the transaction sees its own write');
+        $connection->rollBack();
+
+        self::assertSame(10, $this->resolve($b), 'never the rolled-back value');
+        self::assertSame(10, $this->resolve($a));
+    }
+
+    /**
+     * A new unit of work, then the setting through the contract resolver.
+     */
+    protected function resolve(InstanceSettingsTestKernel $kernel): mixed
+    {
+        $resolver = $this->container($kernel)->get(RuntimeSettingResolver::class);
+        self::assertInstanceOf(RuntimeSettingResolver::class, $resolver);
+        $registry = $this->container($kernel)->get('nowo_runtime_setting.registry');
+        self::assertInstanceOf(RuntimeSettingRegistry::class, $registry);
+        $resolver->clearRuntimeCache();
+
+        return $resolver->get($registry->get('chat.retention_days'));
+    }
+
+    protected function updater(InstanceSettingsTestKernel $kernel): RuntimeSettingUpdater
+    {
+        $updater = $this->container($kernel)->get(RuntimeSettingUpdater::class);
+        self::assertInstanceOf(RuntimeSettingUpdater::class, $updater);
+
+        return $updater;
+    }
+
     private function read(InstanceSettingsTestKernel $kernel, string $key): ?string
     {
         $dispatcher = $this->container($kernel)->get('event_dispatcher');
@@ -138,9 +186,12 @@ abstract class ProcessCacheSnapshotScenarios extends TestCase
         return $value;
     }
 
-    private function kernel(bool $createSchema): InstanceSettingsTestKernel
+    /**
+     * @param array<string, mixed> $config
+     */
+    protected function kernel(bool $createSchema, array $config = [], bool $runtime = false): InstanceSettingsTestKernel
     {
-        $kernel          = ProcessCacheKernelFactory::create($this->run, count($this->kernels), databaseUrl: $this->databaseUrl($this->run));
+        $kernel          = ProcessCacheKernelFactory::create($this->run, count($this->kernels), $config, $runtime, databaseUrl: $this->databaseUrl($this->run));
         $this->kernels[] = $kernel;
         $kernel->boot();
         if ($createSchema) {
@@ -189,7 +240,7 @@ abstract class ProcessCacheSnapshotScenarios extends TestCase
         return $repository;
     }
 
-    private function settings(InstanceSettingsTestKernel $kernel): InstanceSettings
+    protected function settings(InstanceSettingsTestKernel $kernel): InstanceSettings
     {
         $settings = $this->container($kernel)->get(InstanceSettings::class);
         self::assertInstanceOf(InstanceSettings::class, $settings);
@@ -197,7 +248,7 @@ abstract class ProcessCacheSnapshotScenarios extends TestCase
         return $settings;
     }
 
-    private function connection(InstanceSettingsTestKernel $kernel): Connection
+    protected function connection(InstanceSettingsTestKernel $kernel): Connection
     {
         $connection = $this->container($kernel)->get('doctrine.dbal.default_connection');
         self::assertInstanceOf(Connection::class, $connection);

@@ -13,6 +13,7 @@ use Nowo\InstanceSettingsBundle\Command\InvalidateCacheCommand;
 use Nowo\InstanceSettingsBundle\DependencyInjection\Compiler\ProcessCachePoolPass;
 use Nowo\InstanceSettingsBundle\DependencyInjection\NowoInstanceSettingsExtension;
 use Nowo\InstanceSettingsBundle\Doctrine\FileStoreTransactionMiddleware;
+use Nowo\InstanceSettingsBundle\EventListener\WorkerBoundaryResetListener;
 use Nowo\InstanceSettingsBundle\Repository\DoctrineSettingValueRepository;
 use Nowo\InstanceSettingsBundle\Runtime\InstanceSettingsRuntimeSource;
 use Nowo\InstanceSettingsBundle\Runtime\InstanceSettingsRuntimeWriter;
@@ -23,7 +24,10 @@ use Symfony\Component\Config\Definition\Exception\InvalidConfigurationException;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\DependencyInjection\Reference;
 
+use function array_column;
 use function array_key_last;
+use function array_unique;
+use function array_values;
 
 final class ProcessCacheExtensionTest extends TestCase
 {
@@ -54,6 +58,8 @@ final class ProcessCacheExtensionTest extends TestCase
 
         $observer = $container->getDefinition(SettingsCacheInvalidationObserver::class);
         self::assertTrue($observer->hasTag('kernel.reset'));
+        self::assertSame(WorkerBoundaryResetListener::END_EVENTS, array_column($observer->getTag('kernel.event_listener'), 'event'), 'audit ZRL-L1: flushed at the end of every unit');
+        self::assertSame(['onUnitEnd'], array_values(array_unique(array_column($observer->getTag('kernel.event_listener'), 'method'))));
         $middleware = $container->getDefinition(FileStoreTransactionMiddleware::class)->getArguments();
         self::assertEquals(new Reference(SettingsCacheInvalidationObserver::class), $middleware[array_key_last($middleware)]);
         $repository = $container->getDefinition(DoctrineSettingValueRepository::class);

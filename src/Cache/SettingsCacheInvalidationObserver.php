@@ -7,6 +7,7 @@ namespace Nowo\InstanceSettingsBundle\Cache;
 use Closure;
 use Nowo\InstanceSettingsBundle\Doctrine\FileStoreTransactionMiddleware;
 use Nowo\InstanceSettingsBundle\Doctrine\TransactionObserverInterface;
+use Nowo\InstanceSettingsBundle\EventListener\WorkerBoundaryResetListener;
 use Nowo\InstanceSettingsBundle\Repository\DoctrineSettingValueRepository;
 use Symfony\Contracts\Service\ResetInterface;
 use WeakMap;
@@ -24,11 +25,13 @@ use function strcasecmp;
  * the savepoint that holds the write, drops the pending mark (nothing changed). The process's own snapshot is dropped
  * at once in every case.
  *
- * State is per open transaction, keyed weakly by the driver connection (a dropped connection takes its state with it),
- * and cleared on `kernel.reset`. It is deliberately not cleared at the unit-of-work boundaries: a nested console
- * command inside an outer command's transaction would otherwise lose the outer commit's invalidation. A pending mark
- * still held at `kernel.reset` (a worker request that died mid-transaction) is invalidated then: an extra reload is
- * harmless, a lost invalidation is not.
+ * State is per open transaction, keyed weakly by the driver connection (a dropped connection takes its state with it):
+ * a mark lives only while its transaction is open and is consumed by its commit or rollback. At the end of every unit
+ * of work ({@see onUnitEnd()}, the end events of {@see WorkerBoundaryResetListener}, also where `kernel.reset` never
+ * runs) a write of an untracked transaction, or one still pending, is invalidated once more and the untracked flag is
+ * cleared; the marks of a transaction still open are kept, so that a nested console command inside an outer command's
+ * transaction does not lose the outer commit's invalidation. `kernel.reset` does the same and clears everything. An
+ * extra reload is harmless, a lost invalidation is not.
  */
 final class SettingsCacheInvalidationObserver implements TransactionObserverInterface, ResetInterface
 {
@@ -40,7 +43,7 @@ final class SettingsCacheInvalidationObserver implements TransactionObserverInte
      */
     private WeakMap $transactions;
 
-    /** A write reported inside a transaction this observer was not told about: invalidated again on `kernel.reset`. */
+    /** A write reported inside a transaction this observer was not told about: invalidated again at the end of the unit. */
     private bool $untracked = false;
 
     /**
@@ -73,8 +76,8 @@ final class SettingsCacheInvalidationObserver implements TransactionObserverInte
             $connection = $open;
         }
         if ($connection === null) {
-            // Not told about this transaction (another connection): invalidate now and once more on kernel.reset.
-            // @igor-ignore - Pending invalidation of an untracked transaction; consumed on kernel.reset.
+            // Not told about this transaction (another connection): invalidate now and once more at the end of the unit.
+            // @igor-ignore - Pending invalidation of an untracked transaction; consumed at the end of the unit and on kernel.reset (REQ-RUNTIME-002 exception, owner OK 2026-12-28).
             $this->untracked = true;
             $this->generation->invalidate();
 
@@ -83,7 +86,7 @@ final class SettingsCacheInvalidationObserver implements TransactionObserverInte
         $levels        = $this->transactions[$connection];
         $last          = count($levels) - 1;
         $levels[$last] = [$levels[$last][0], true];
-        // @igor-ignore - Pending invalidation of the open transaction; consumed on commit / rollback and on kernel.reset.
+        // @igor-ignore - Pending invalidation of the open transaction; consumed on commit / rollback and on kernel.reset (REQ-RUNTIME-002 exception, owner OK 2026-12-28).
         $this->transactions[$connection] = $levels;
     }
 
@@ -106,7 +109,7 @@ final class SettingsCacheInvalidationObserver implements TransactionObserverInte
      */
     public function transactionStarted(object $connection): void
     {
-        // @igor-ignore - Pending invalidation of the open transaction; consumed on commit / rollback and on kernel.reset.
+        // @igor-ignore - Pending invalidation of the open transaction; consumed on commit / rollback and on kernel.reset (REQ-RUNTIME-002 exception, owner OK 2026-12-28).
         $this->transactions[$connection] = [[null, false]];
     }
 
@@ -133,7 +136,7 @@ final class SettingsCacheInvalidationObserver implements TransactionObserverInte
         $this->closeSavepoint($connection, $name, true);
         $levels   = $this->transactions[$connection];
         $levels[] = [$name, false];
-        // @igor-ignore - Pending invalidation of the open transaction; consumed on commit / rollback and on kernel.reset.
+        // @igor-ignore - Pending invalidation of the open transaction; consumed on commit / rollback and on kernel.reset (REQ-RUNTIME-002 exception, owner OK 2026-12-28).
         $this->transactions[$connection] = $levels;
     }
 
@@ -151,6 +154,21 @@ final class SettingsCacheInvalidationObserver implements TransactionObserverInte
     public function savepointRolledBack(object $connection, string $name): void
     {
         $this->closeSavepoint($connection, $name, false);
+    }
+
+    /**
+     * End of a unit of work (request terminate, Messenger handled / failed, console terminate): invalidates once more
+     * after a write of an untracked transaction (likely committed by now) or one still pending, and clears the untracked
+     * flag. The marks of a transaction still open stay: its commit invalidates again.
+     */
+    public function onUnitEnd(): void
+    {
+        $pending = $this->untracked || $this->isPending();
+        // @igor-ignore - Pending invalidation of an untracked transaction; consumed at the end of the unit and on kernel.reset (REQ-RUNTIME-002 exception, owner OK 2026-12-28).
+        $this->untracked = false;
+        if ($pending) {
+            $this->generation->invalidate();
+        }
     }
 
     /**
@@ -178,7 +196,7 @@ final class SettingsCacheInvalidationObserver implements TransactionObserverInte
                     $parent          = count($levels) - 1;
                     $levels[$parent] = [$levels[$parent][0], true];
                 }
-                // @igor-ignore - Pending invalidation of the open transaction; consumed on commit / rollback and on kernel.reset.
+                // @igor-ignore - Pending invalidation of the open transaction; consumed on commit / rollback and on kernel.reset (REQ-RUNTIME-002 exception, owner OK 2026-12-28).
                 $this->transactions[$connection] = $levels;
 
                 return;

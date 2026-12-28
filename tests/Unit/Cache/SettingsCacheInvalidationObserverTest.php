@@ -52,6 +52,35 @@ final class SettingsCacheInvalidationObserverTest extends TestCase
         self::assertFalse($this->observer->isPending());
     }
 
+    public function testTheEndOfAUnitFlushesAnUntrackedWrite(): void
+    {
+        $this->observer->rowsWritten(true);
+        self::assertSame(1, $this->pool->deletes, 'untracked: at once');
+
+        $this->observer->onUnitEnd();
+        self::assertSame(2, $this->pool->deletes, 'and once more at the end of the unit (no kernel.reset needed)');
+
+        $this->observer->onUnitEnd();
+        $this->observer->reset();
+        self::assertSame(2, $this->pool->deletes, 'consumed');
+    }
+
+    public function testTheEndOfAUnitKeepsTheMarksOfAnOpenTransaction(): void
+    {
+        $connection = new stdClass();
+        $this->observer->transactionStarted($connection);
+        $this->observer->rowsWritten(true);
+
+        $this->observer->onUnitEnd();
+        self::assertSame(1, $this->pool->deletes, 'an extra early delete is harmless');
+        self::assertTrue($this->observer->isPending(), 'the outer commit still invalidates');
+
+        $this->observer->transactionEnded($connection, true);
+        self::assertSame(2, $this->pool->deletes);
+        $this->observer->onUnitEnd();
+        self::assertSame(2, $this->pool->deletes, 'nothing left');
+    }
+
     public function testACommitWithoutWritesDeletesNothing(): void
     {
         $connection = new stdClass();

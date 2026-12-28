@@ -47,7 +47,8 @@ use function sprintf;
  *   that does not decrypt is dropped with a warning (class only), so the current value is still served.
  * - **Version token** (1.27, `runtime_setting.version_token`): `section` (default) reads the section token row;
  *   `generation` answers `g:` + the shared generation token of `process_cache` (the cache read that serves the settings,
- *   no SQL), falling back to the section token when the pool fails.
+ *   no SQL), falling back to the section token when the pool fails and inside a transaction of the storage connection
+ *   (the value read there belongs to that transaction's view, never to the live token).
  *
  * Stateless.
  */
@@ -73,11 +74,20 @@ final readonly class InstanceSettingsRuntimeSource implements RuntimeValueSource
     }
 
     /**
-     * The committed token of the section; 1.27 with `version_token: generation` the shared generation token.
+     * The token of the section; 1.27 with `version_token: generation` the shared generation token, except inside a
+     * transaction of the storage connection (audit ZRL-H1).
+     *
+     * Inside a transaction the resolver reads the value on that transaction's view (its own uncommitted rows, or an
+     * older REPEATABLE READ snapshot) and stores it in the shared value cache under the token it got here. The live
+     * generation token would publish that view to every process (a rolled-back value, or a value older than a commit
+     * that already deleted the token). The section token is read on the same view, so the value is cached under a token
+     * that matches it: an uncommitted token is never published, an old one is no longer read by anyone.
      */
     public function namespaceVersion(string $namespace): string
     {
-        $generation = $this->generation?->current();
+        $generation = $this->generation instanceof SettingsGeneration && !$this->tables->connection()->isTransactionActive()
+            ? $this->generation->current()
+            : null;
 
         return $generation === null ? $this->tables->token($namespace) : 'g:' . $generation;
     }
