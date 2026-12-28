@@ -3,6 +3,7 @@
 ## Table of contents
 
 - [Unreleased](#unreleased)
+- [To 1.27.0](#to-1270)
   - [Opt in: process cache (`process_cache.enabled`)](#opt-in-process-cache-process_cacheenabled)
 - [To 1.26.0](#to-1260)
 - [To 1.25.1](#to-1251)
@@ -61,6 +62,14 @@
   - [Breaking changes](#breaking-changes)
 
 ## Unreleased
+
+## To 1.27.0
+
+From **1.26.0**:
+
+```bash
+composer update nowo-tech/instance-settings-bundle
+```
 
 No change is needed: the new process cache is off by default and 1.26 behaviour is unchanged.
 
