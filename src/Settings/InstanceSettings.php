@@ -403,8 +403,8 @@ final class InstanceSettings implements InstanceSettingsInterface, SnapshotSetti
     }
 
     /**
-     * Pass 1 of a save, outside any lock: the companion expiry dates taken out (1.17), the env-locked fields checked
-     * (1.28), the section's save filter (1.5), every value normalized (images re-encoded) and the runtime-setting
+     * Pass 1 of a save, outside any lock: the companion expiry dates taken out (1.17), the section's save filter (1.5), the
+     * env-locked fields checked (1.28, after the filter), every value normalized (images re-encoded) and the runtime-setting
      * validators (1.20). `required` is decided in pass 2, under the lock, against the stored values.
      *
      * @param array<array-key, mixed> $values
@@ -418,17 +418,18 @@ final class InstanceSettings implements InstanceSettingsInterface, SnapshotSetti
         $fields = $this->registry->fields($section);
         // 1.17: the companion expiry dates (`<field>:expires_on`) of expiring secrets, taken out before anything else.
         [$values, $expiryInput, $expiryViolations] = $this->extractExpiryDates($section, $values);
-        // 1.28: a value for an env-locked field is dropped when it is the locked value, refused otherwise.
-        [$values, $lockViolations] = $this->withoutLockedValues($section, $fields, $values);
-        $definition                = $this->registry->get($section);
+        $definition                                = $this->registry->get($section);
         if ($definition instanceof SettingsSectionSaveFilterInterface) {
             // 1.5: the section may rewrite its values (lower-case colours, drop a value equal to its runtime default).
             $values = $definition->filterValues($values, $this->getSection($section));
         }
-        $normalized  = [];
-        $imageValues = [];
-        $violations  = $expiryViolations + $lockViolations;
-        $required    = [];
+        // 1.28: a value for an env-locked field is dropped when it is the effective value, refused otherwise; after the
+        // save filter (audit ZRU-I2), so a filter never brings a locked field back.
+        [$values, $lockViolations] = $this->withoutLockedValues($section, $fields, $values);
+        $normalized                = [];
+        $imageValues               = [];
+        $violations                = $expiryViolations + $lockViolations;
+        $required                  = [];
         foreach ($values as $name => $value) {
             $field = $this->registry->field($section, (string) $name);
             if ($field->type === SettingType::Image) {
@@ -505,9 +506,10 @@ final class InstanceSettings implements InstanceSettingsInterface, SnapshotSetti
     }
 
     /**
-     * 1.28: the submitted values without the env-locked fields ({@see EnvLocks}): a value equal to the locked value (once
-     * normalized) is dropped, so a form or an API client that sends the field back unchanged still saves; any other
-     * value is refused with a message naming the source (never a value). The stored row is never touched.
+     * 1.28: the submitted values without the env-locked fields ({@see EnvLocks}): a value equal to the effective value
+     * (the locked value once normalized; the stored value or the default while the lock's value is not valid for the
+     * field, audit ZRU-L4) is dropped, so a form or an API client that sends the field back unchanged still saves; any
+     * other value is refused with a message naming the source (never a value). The stored row is never touched.
      *
      * @param array<string, SettingField> $fields
      * @param array<array-key, mixed> $values
@@ -517,14 +519,16 @@ final class InstanceSettings implements InstanceSettingsInterface, SnapshotSetti
     private function withoutLockedValues(string $section, array $fields, array $values): array
     {
         $violations = [];
-        foreach ($this->lockedValues($section) as $name => $locked) {
+        $current    = null;
+        foreach (EnvLocks::sources($this->registry->get($section), $fields) as $name => $source) {
             if (!array_key_exists($name, $values)) {
                 continue;
             }
             [$clean] = $this->normalizer->normalize($fields[$name], $values[$name], false);
             unset($values[$name]);
-            if ($clean !== $locked) {
-                $violations[$name] = [sprintf(self::LOCKED_MESSAGE, $this->lockSource($section, $name))];
+            $current ??= $this->getSection($section);
+            if ($clean !== ($current[$name] ?? null)) {
+                $violations[$name] = [sprintf(self::LOCKED_MESSAGE, $source)];
             }
         }
 
@@ -533,8 +537,9 @@ final class InstanceSettings implements InstanceSettingsInterface, SnapshotSetti
 
     /**
      * 1.28: the effective value of every env-locked field of `$section` ({@see EnvLocks}), normalized like a saved value.
-     * A locked value the field refuses is a configuration error of the source: {@see LogicException} naming the key and
-     * the source, never the value.
+     * Audit ZRU-L4: a locked value the field refuses is a configuration error of that key only: an error is logged
+     * (the key and the source, never the value) and the key is left out, so it reads its stored value or its default;
+     * it stays locked (read-only in the form, refused on save) and the other fields keep working.
      *
      * @return array<string, bool|float|int|string>
      */
@@ -545,20 +550,18 @@ final class InstanceSettings implements InstanceSettingsInterface, SnapshotSetti
         foreach (EnvLocks::of($this->registry->get($section), $fields) as $name => $lock) {
             [$clean, $messages] = $this->normalizer->normalize($fields[$name], $lock->value(), false);
             if ($clean === null || $messages !== []) {
-                throw new LogicException(sprintf('Instance setting "%s.%s" is locked by %s, whose value is not valid for the field.', $section, $name, (string) $lock->lockedBy));
+                $this->logger?->error('Instance setting env-lock value is not valid for the field; the stored value or the default applies.', [
+                    'bundle'  => 'NowoInstanceSettingsBundle',
+                    'setting' => $section . '.' . $name,
+                    'source'  => (string) $lock->lockedBy,
+                ]);
+
+                continue;
             }
             $values[$name] = $clean;
         }
 
         return $values;
-    }
-
-    /**
-     * The source name of an env-locked field (1.28).
-     */
-    private function lockSource(string $section, string $name): string
-    {
-        return (string) EnvLocks::of($this->registry->get($section), $this->registry->fields($section))[$name]->lockedBy;
     }
 
     /**
@@ -585,8 +588,9 @@ final class InstanceSettings implements InstanceSettingsInterface, SnapshotSetti
             $existing[$row->getName()] = $row;
         }
         // Audit QQ-D-L-1: the write time is taken once the lock is held, so `updated_at` follows the commit order.
-        $now     = $this->clock?->now() ?? (new NativeClock())->now();
-        $current = $this->effectiveValues($fields, $existing);
+        $now = $this->clock?->now() ?? (new NativeClock())->now();
+        // 1.28 (audit ZRU-L1): an env-locked controller decides `visible_when` (and colour presets) by its locked value.
+        $current = $this->lockedValues($section) + $this->effectiveValues($fields, $existing);
         if ($base instanceof SectionSnapshot) {
             [$normalized, $imageValues, $expiryInput, $required] = $this->merge($section, $fields, $values, $normalized, $imageValues, $expiryInput, $required, $base, $existing);
         }

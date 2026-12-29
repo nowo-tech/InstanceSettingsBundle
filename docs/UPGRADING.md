@@ -105,6 +105,17 @@ A section implements the new `SettingsSectionEnvLocksInterface` and yields `Sett
 unchanged. To let `nowo:instance-settings:seed-from-fallbacks` copy the value into the store (the DB-only migration
 path: seed, then unset the variable), yield the same entry from `getFallbacks()` too.
 
+- Yield every lock on every call, with a `null` value while its source is unset: the locks are checked when the section
+  definitions load (an unknown, secret, image or colour field, an entry not built with `locked()` or two locks on one
+  field fail at boot).
+- With `runtime_setting.enabled`, a field cannot be both env-locked and a runtime setting read from the database
+  (`source: db` / `db_then_env`): its runtime reads would not see the lock, so the definitions fail to load. Give the
+  runtime setting `source: env` or drop the lock.
+- A locked value the field refuses no longer breaks the section: an error is logged (key and source) and that key reads
+  its stored value or default, still locked.
+- Export leaves env-locked fields out; import skips them and reports them (`ImportResult::$skipped`) instead of
+  applying the file's value. A file exported before 1.28 still imports.
+
 ## To 1.27.0
 
 From **1.26.0**:

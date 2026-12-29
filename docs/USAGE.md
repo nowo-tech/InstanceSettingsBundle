@@ -1668,9 +1668,18 @@ public function getEnvLocks(): iterable
   The browser does not submit a disabled row, and the form ignores a value posted for it. `save()` drops a value equal to
   the locked one and refuses any other value (`InstanceSettings::LOCKED_MESSAGE`). The stored row is never touched.
 - **Value empty**: no lock. The stored value (else the default) applies and the row is editable.
-- Only plain, non-image fields can be locked. Secrets are never locked: third-party credentials stay encrypted in the
-  database. A locked value that the field refuses (for example an unknown choice) is a `LogicException` naming the key
-  and the source, never the value.
+- Only plain fields that are not images or colours can be locked. Secrets are never locked: third-party credentials
+  stay encrypted in the database. Yield every lock on every call (a `null` value while the source is unset): the locks
+  are checked when the section definitions load, so a lock on a wrong field fails at boot.
+- A locked value that the field refuses (for example an unknown choice) affects that key only: an error is logged with
+  the key and the source (never the value), the key reads its stored value or its default, and it stays locked
+  (read-only, refused on save). The rest of the section keeps working.
+- A locked controller decides the `visible_when` rows that depend on it (and so whether they are `required`); the lock
+  check runs after the section's save filter, so a filter cannot write a locked field.
+- With `runtime_setting.enabled`, a locked field must not also be a runtime setting read from the database (`source: db`
+  / `db_then_env`): the definitions fail to load (the runtime source reads the stored row and would not see the lock).
+- Import/export (`/portability`, `nowo:instance-settings:import|export`): an export leaves locked fields out; an import
+  skips the locked fields of the file and reports them (key and source) while the other fields are applied.
 - `getEnvLocks()` is called on every read of the section and nothing is cached, so the lock follows the configuration
   in FrankenPHP worker mode too: return configured values only (no I/O, never the settings store).
 - To move a setting from `.env` to the database, also yield the entry from `getFallbacks()`

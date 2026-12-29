@@ -6,6 +6,7 @@ namespace Nowo\InstanceSettingsBundle\Runtime;
 
 use Nowo\RuntimeSettingContract\Contract\Exception\InvalidRuntimeSettingValue;
 use Nowo\RuntimeSettingContract\Contract\RuntimeSettingRegistry;
+use Nowo\RuntimeSettingContract\Contract\RuntimeSettingSource;
 use Nowo\RuntimeSettingContract\Contract\RuntimeSettingType;
 
 use function is_bool;
@@ -40,6 +41,17 @@ final readonly class RuntimeSettingAdminGuard
         $id = $section . '.' . $name;
 
         return $this->registry->has($id) && $this->registry->get($id)->secret;
+    }
+
+    /**
+     * 1.28 (audit ZRU-L3): whether `section.field` is a registered runtime setting whose reads go to this store (source
+     * db / db_then_env), so an env-lock of the field would not reach them.
+     */
+    public function readsTheStore(string $section, string $name): bool
+    {
+        $id = $section . '.' . $name;
+
+        return $this->registry->has($id) && $this->registry->get($id)->source !== RuntimeSettingSource::Env;
     }
 
     /**

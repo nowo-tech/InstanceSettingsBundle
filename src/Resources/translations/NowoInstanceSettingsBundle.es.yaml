@@ -35,6 +35,7 @@ portability:
     submit: Importar
     done: 'Configuración importada: %count% valor(es) cambiado(s).'
     dry_run_ok: 'Archivo válido: se aplicarían %count% valor(es). No se ha escrito nada.'
+    skipped_locked: 'No importados, los fija el entorno del servidor: %keys%.'
   error:
     missing_file: Elige un archivo JSON.
     too_large: El archivo es demasiado grande.

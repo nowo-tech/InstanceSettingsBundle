@@ -87,6 +87,8 @@ final class EnvLocksTest extends TestCase
         yield 'unknown field' => [[SettingFallback::locked('nope', 'x', 'APP_NOPE')], 'locks "nope" by APP_NOPE, which is not a plain field of the section'];
         yield 'secret field' => [[SettingFallback::locked('token', 'x', 'APP_TOKEN')], 'locks "token" by APP_TOKEN, which is not a plain field'];
         yield 'image field' => [[SettingFallback::locked('logo', 'x', 'APP_LOGO')], 'locks "logo" by APP_LOGO, which is not a plain field'];
+        yield 'colour field' => [[SettingFallback::locked('accent', '#112233', 'APP_ACCENT')], 'locks "accent" by APP_ACCENT, which is not a plain field'];
+        yield 'unset source on an unknown field' => [[SettingFallback::locked('nope', null, 'APP_NOPE')], 'locks "nope" by APP_NOPE, which is not a plain field of the section'];
         yield 'twice' => [[SettingFallback::locked('mode', 'dark', 'A'), SettingFallback::locked('mode', 'light', 'B')], 'locks the field "mode" twice.'];
     }
 
@@ -96,13 +98,38 @@ final class EnvLocksTest extends TestCase
     #[DataProvider('invalidLocks')]
     public function testAnInvalidLockIsADefinitionError(array $fallbacks, string $message): void
     {
-        $fields          = $this->fields(new GeneralFixtureSection());
-        $fields['token'] = SettingField::secret('token');
-        $fields['logo']  = SettingField::image('logo');
+        $fields           = $this->fields(new GeneralFixtureSection());
+        $fields['token']  = SettingField::secret('token');
+        $fields['logo']   = SettingField::image('logo');
+        $fields['accent'] = SettingField::color('accent');
 
         $this->expectException(LogicException::class);
         $this->expectExceptionMessage($message);
         EnvLocks::of($this->section($fallbacks), $fields);
+    }
+
+    /**
+     * @param list<SettingFallback> $fallbacks
+     */
+    #[DataProvider('invalidLocks')]
+    public function testTheLoadCheckRefusesAnInvalidLockWhateverItsSource(array $fallbacks, string $message): void
+    {
+        $fields           = $this->fields(new GeneralFixtureSection());
+        $fields['token']  = SettingField::secret('token');
+        $fields['logo']   = SettingField::image('logo');
+        $fields['accent'] = SettingField::color('accent');
+
+        $this->expectException(LogicException::class);
+        $this->expectExceptionMessage($message);
+        EnvLocks::validate($this->section($fallbacks), $fields);
+    }
+
+    public function testTheLoadCheckListsEveryDeclaredLock(): void
+    {
+        $general = new GeneralFixtureSection();
+        $fields  = $this->fields($general);
+        self::assertSame([], EnvLocks::validate($general, $fields));
+        self::assertSame(['mode' => 'APP_MODE', 'page_size' => 'APP_PAGE_SIZE'], EnvLocks::validate($this->section([SettingFallback::locked('mode', null, 'APP_MODE'), SettingFallback::locked('page_size', 5, 'APP_PAGE_SIZE')]), $fields));
     }
 
     /**

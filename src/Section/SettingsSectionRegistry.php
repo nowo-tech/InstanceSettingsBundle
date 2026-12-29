@@ -7,6 +7,7 @@ namespace Nowo\InstanceSettingsBundle\Section;
 use LogicException;
 use Nowo\InstanceSettingsBundle\Exception\UnknownSettingException;
 use Nowo\InstanceSettingsBundle\File\GdSupport;
+use Nowo\InstanceSettingsBundle\Runtime\RuntimeSettingAdminGuard;
 
 use function array_key_exists;
 use function array_keys;
@@ -51,6 +52,9 @@ final class SettingsSectionRegistry
      *                            declaring `expires: true` fails closed (true when the registry is built by hand)
      * @param array<string, list<string>> $attachments 1.28 `attached_sections`: host section => attached sections (checked
      *                                                 by the configuration: no self-attach, no cycle, one host each)
+     * @param RuntimeSettingAdminGuard|null $runtimeSettings 1.28 (audit ZRU-L3): the registered runtime settings
+     *                                                       (`runtime_setting.enabled`): an env-lock on a field that is
+     *                                                       also a runtime setting read from the database fails here
      */
     public function __construct(
         private readonly iterable $sections = [],
@@ -59,6 +63,7 @@ final class SettingsSectionRegistry
         private readonly bool $revealNeedsRateLimiter = false,
         private readonly bool $expiryEnabled = true,
         private readonly array $attachments = [],
+        private readonly ?RuntimeSettingAdminGuard $runtimeSettings = null,
     ) {
     }
 
@@ -341,6 +346,13 @@ final class SettingsSectionRegistry
             }
             // 1.14 (audit MP-I2): declared field groups fail here, in every layout, not on the first tabs page.
             SectionGroups::validate($section, $fields);
+            // 1.28 (audit ZRU-L4): the env-lock targets, whether their source is set now or not.
+            foreach (EnvLocks::validate($section, $fields) as $field => $source) {
+                if ($this->runtimeSettings?->readsTheStore($name, $field) === true) {
+                    // Audit ZRU-L3: the runtime-setting source reads the stored row, which a lock would not override.
+                    throw new LogicException(sprintf('Instance settings section "%s" locks "%s" by %s, but "%s.%s" is also a runtime setting read from the database (source db / db_then_env): its runtime reads would not see the lock. Give the runtime setting "source: env" or drop the env-lock.', $name, $field, $source, $name, $field));
+                }
+            }
 
             $map[$name] = ['section' => $section, 'fields' => $fields];
         }

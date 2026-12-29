@@ -15,6 +15,8 @@ use Symfony\Component\Console\Input\InputOption;
 use Symfony\Component\Console\Output\OutputInterface;
 use Symfony\Component\Console\Style\SymfonyStyle;
 
+use function implode;
+
 /**
  * `nowo:instance-settings:import <file>`: validates and applies an export envelope (all-or-nothing).
  */
@@ -62,6 +64,14 @@ final class ImportSettingsCommand extends Command
             return Command::FAILURE;
         }
 
+        if ($result->skipped !== []) {
+            // 1.28 (audit ZRU-L2): env-locked fields of the file, left as the environment sets them (key and source only).
+            $skipped = [];
+            foreach ($result->skipped as $key => $source) {
+                $skipped[] = $key . ' (set by ' . $source . ')';
+            }
+            $io->warning('Not imported, set by the server environment: ' . implode(', ', $skipped) . '.');
+        }
         $keys = $result->changedKeys();
         if ($keys === []) {
             $io->success($dryRun ? 'Valid file; nothing would change.' : 'Nothing changed.');

@@ -1047,8 +1047,9 @@ secrets may leave the instance, how long deleted data is kept). So every key is 
 its own configuration and tells the store through its section (`SettingsSectionEnvLocksInterface::getEnvLocks()`
 yielding `SettingFallback::locked($field, $configuredValue, 'ENV_NAME')`, the value object of the fallback port). While the configured value is set, the environment wins and the field is read-only in
 the form (the source named, no value of another field); while it is empty, the stored value applies and the field is
-editable. Only plain fields can be locked: third-party credentials stay encrypted in the database. See
-[USAGE: Env-locked fields](USAGE.md#env-locked-fields-128).
+editable. Only plain fields can be locked: third-party credentials stay encrypted in the database. With
+`runtime_setting.enabled`, a locked field cannot also be a runtime setting with `source: db` / `db_then_env` (the
+definitions fail to load). See [USAGE: Env-locked fields](USAGE.md#env-locked-fields-128).
 
 The bundle owns no secret of its own in configuration: stored secret fields are encrypted with the DoctrineEncrypt key,
 which is env-only (rule 6, root encryption key). The bundle itself makes no outbound request (a section Test button runs
