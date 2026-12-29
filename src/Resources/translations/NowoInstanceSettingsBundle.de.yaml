@@ -35,6 +35,7 @@ portability:
     submit: Importieren
     done: 'Konfiguration importiert: %count% Wert(e) geändert.'
     dry_run_ok: 'Gültige Datei: %count% Wert(e) würden übernommen. Es wurde nichts geschrieben.'
+    skipped_locked: 'Nicht importiert, von der Serverumgebung gesetzt: %keys%.'
   error:
     missing_file: Wählen Sie eine JSON-Datei.
     too_large: Die Datei ist zu groß.
@@ -210,3 +211,5 @@ test:
   hint:
     exception: 'Der Test konnte nicht abgeschlossen werden. Details stehen im Serverprotokoll.'
     redacted: 'Details wurden ausgeblendet, weil sie einem gespeicherten Geheimnis entsprachen.'
+env_lock:
+  help: "Durch %source% in der Serverumgebung festgelegt: Ändern Sie es dort. Hier kann es nicht bearbeitet werden."

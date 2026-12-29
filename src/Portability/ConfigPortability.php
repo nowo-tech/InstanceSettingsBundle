@@ -19,6 +19,7 @@ use Nowo\InstanceSettingsBundle\File\StoredSettingFile;
 use Nowo\InstanceSettingsBundle\Repository\SectionLock;
 use Nowo\InstanceSettingsBundle\Repository\SettingValueRepositoryInterface;
 use Nowo\InstanceSettingsBundle\Secret\SecretSealerInterface;
+use Nowo\InstanceSettingsBundle\Section\EnvLocks;
 use Nowo\InstanceSettingsBundle\Section\ImageSpec;
 use Nowo\InstanceSettingsBundle\Section\SettingField;
 use Nowo\InstanceSettingsBundle\Section\SettingsSectionRegistry;
@@ -188,8 +189,10 @@ final readonly class ConfigPortability
             if ($only !== null && !in_array($section, $only, true)) {
                 continue;
             }
+            // 1.28 (audit ZRU-L2): an env-locked field is left out (its value is the environment's, not the store's).
+            $locked = EnvLocks::sources($this->registry->get($section), $this->registry->fields($section));
             foreach ($this->registry->fields($section) as $name => $field) {
-                if (!$field->portable) {
+                if (!$field->portable || array_key_exists($name, $locked)) {
                     continue;
                 }
                 if ($field->type === SettingType::Image) {
@@ -289,11 +292,16 @@ final readonly class ConfigPortability
         foreach ($this->validateFiles($payload['files'] ?? [], $images) as $section => $values) {
             $settings[$section] = ($settings[$section] ?? []) + $values;
         }
+        $skipped   = $this->withoutLockedFields($settings);
         $secrets   = $this->validateSecrets($payload['secrets'] ?? null);
         $providers = $this->validateProviders($payload['providers'] ?? []);
         $expiry    = $this->validateSecretExpiry($payload['secret_expiry'] ?? []);
 
         if ($settings === [] && $secrets === [] && $providers === [] && $expiry === []) {
+            if ($skipped !== []) {
+                return new ImportResult([], $dryRun, $skipped);
+            }
+
             throw new PortabilityException('empty_payload');
         }
         // Audit L2: a date travels only with its own secret, imported in the same file; it is never attached to the
@@ -319,7 +327,7 @@ final readonly class ConfigPortability
                 $changes[$name] = array_keys($data);
             }
 
-            return new ImportResult($changes, true);
+            return new ImportResult($changes, true, $skipped);
         }
 
         // @igor-ignore - The closure runs synchronously inside the transaction and is not stored by the repository.
@@ -345,7 +353,7 @@ final readonly class ConfigPortability
             return $changes;
         });
 
-        $result = new ImportResult($changes);
+        $result = new ImportResult($changes, false, $skipped);
         // 1.19 (audit QQ-L-2): the audit line follows the outermost commit (never for an import a host transaction rolls back).
         $logger  = $this->logger;
         $context = ['bundle' => 'NowoInstanceSettingsBundle', 'changed' => implode(',', $result->changedKeys())];
@@ -354,6 +362,32 @@ final readonly class ConfigPortability
         });
 
         return $result;
+    }
+
+    /**
+     * 1.28 (audit ZRU-L2): takes the env-locked fields out of the validated settings: the environment sets them, so the
+     * file's value is not applied (neither refused: a file exported elsewhere still imports).
+     *
+     * @param array<string, array<string, mixed>> $settings section => field => value (validated)
+     *
+     * @return array<string, string> `section.field` => source name of every skipped field
+     */
+    private function withoutLockedFields(array &$settings): array
+    {
+        $skipped = [];
+        foreach ($settings as $section => $values) {
+            foreach (EnvLocks::sources($this->registry->get($section), $this->registry->fields($section)) as $name => $source) {
+                if (array_key_exists($name, $values)) {
+                    unset($settings[$section][$name]);
+                    $skipped[$section . '.' . $name] = $source;
+                }
+            }
+            if ($settings[$section] === []) {
+                unset($settings[$section]);
+            }
+        }
+
+        return $skipped;
     }
 
     /**

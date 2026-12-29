@@ -1,0 +1,25 @@
+{#
+  Attached section (1.28, nowo_instance_settings.attached_sections): the row of an attached section's fieldset inside its
+  host section's form (block prefix `nowo_instance_settings_attached_section`). Added to a section form's themes by
+  SettingsPageFactory only when the form has such a row (other pages render unchanged). Hosts with their own section
+  template can add it with {% form_theme form '@NowoInstanceSettingsBundle/Form/attached_section.html.twig' %}.
+
+  A native <fieldset> named by its <legend> (the attached section's label) and described by its intro (the help), so the
+  group is announced as one; the rows inside use the page's form theme. The fieldset carries the row attributes
+  (`data-nowo-instance-settings-attached="<section>"`). No script, no style attribute.
+#}
+{%- block nowo_instance_settings_attached_section_row -%}
+    {%- set _help_id = help is not empty ? id ~ '_help' : null -%}
+    <fieldset id="{{ id }}" class="{{ ('nowo-instance-settings-attached ' ~ row_attr.class|default(''))|trim }}"
+        {%- for _name, _value in row_attr|filter((v, k) => k != 'class') %} {{ _name }}="{{ _value }}"{% endfor %}
+        {%- if _help_id %} aria-describedby="{{ _help_id }}"{% endif %}>
+        <legend class="nowo-instance-settings-attached__legend">{{ label is same as(false) ? '' : label|trans(label_translation_parameters|default({}), translation_domain) }}</legend>
+        {%- if _help_id %}
+        <p id="{{ _help_id }}" class="nowo-instance-settings-attached__intro">{{ help|trans(help_translation_parameters|default({}), translation_domain) }}</p>
+        {%- endif %}
+        {{- form_errors(form) -}}
+        {%- for child in form %}
+            {%- if not child.rendered %}{{ form_row(child) }}{% endif -%}
+        {% endfor -%}
+    </fieldset>
+{%- endblock -%}

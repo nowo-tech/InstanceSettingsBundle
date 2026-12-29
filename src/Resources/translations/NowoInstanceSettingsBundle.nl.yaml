@@ -35,6 +35,7 @@ portability:
     submit: Importeren
     done: 'Configuratie geïmporteerd: %count% waarde(n) gewijzigd.'
     dry_run_ok: 'Geldig bestand: %count% waarde(n) zouden worden toegepast. Er is niets geschreven.'
+    skipped_locked: 'Niet geïmporteerd, ingesteld door de serveromgeving: %keys%.'
   error:
     missing_file: Kies een JSON-bestand.
     too_large: Het bestand is te groot.
@@ -210,3 +211,5 @@ test:
   hint:
     exception: 'De test kon niet worden voltooid. De details staan in het serverlogboek.'
     redacted: 'Details zijn verborgen omdat ze overeenkwamen met een opgeslagen geheim.'
+env_lock:
+  help: "Ingesteld door %source% in de serveromgeving: wijzig het daar. Het kan hier niet worden bewerkt."

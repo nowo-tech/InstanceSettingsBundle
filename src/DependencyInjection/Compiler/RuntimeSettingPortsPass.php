@@ -10,6 +10,7 @@ use Nowo\InstanceSettingsBundle\Repository\RepositorySettingRowWriter;
 use Nowo\InstanceSettingsBundle\Runtime\InstanceSettingsRuntimeSource;
 use Nowo\InstanceSettingsBundle\Runtime\InstanceSettingsRuntimeWriter;
 use Nowo\InstanceSettingsBundle\Runtime\RuntimeSettingAdminGuard;
+use Nowo\InstanceSettingsBundle\Section\SettingsSectionRegistry;
 use Nowo\InstanceSettingsBundle\Seed\FallbackSeeder;
 use Nowo\InstanceSettingsBundle\Seed\SeedFileSeeder;
 use Nowo\InstanceSettingsBundle\Settings\InstanceSettings;
@@ -50,6 +51,8 @@ final class RuntimeSettingPortsPass implements CompilerPassInterface
         SeedFileSeeder::class             => 13,
         FallbackSeeder::class             => 10,
         RepositorySettingRowWriter::class => 3,
+        // 1.28 (audit ZRU-L3): an env-lock on a runtime setting read from the database fails when the sections load.
+        SettingsSectionRegistry::class => 6,
     ];
 
     /**

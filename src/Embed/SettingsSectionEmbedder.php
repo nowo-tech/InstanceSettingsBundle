@@ -10,6 +10,7 @@ use LogicException;
 use Nowo\DoctrineEncryptBundle\Form\SecretFieldApplier;
 use Nowo\InstanceSettingsBundle\Controller\SettingsController;
 use Nowo\InstanceSettingsBundle\Event\SettingsChangedEvent;
+use Nowo\InstanceSettingsBundle\Exception\InvalidSectionValuesException;
 use Nowo\InstanceSettingsBundle\Exception\InvalidSettingValueException;
 use Nowo\InstanceSettingsBundle\Exception\SettingsConflictException;
 use Nowo\InstanceSettingsBundle\Expiry\ExpiringSecrets;
@@ -21,6 +22,7 @@ use Nowo\InstanceSettingsBundle\Form\SettingsSectionType;
 use Nowo\InstanceSettingsBundle\NowoInstanceSettingsBundle;
 use Nowo\InstanceSettingsBundle\Routing\InstanceSettingsRoutes;
 use Nowo\InstanceSettingsBundle\Secret\SecretRevealer;
+use Nowo\InstanceSettingsBundle\Section\EnvLocks;
 use Nowo\InstanceSettingsBundle\Section\HiddenSecrets;
 use Nowo\InstanceSettingsBundle\Section\SectionActionContext;
 use Nowo\InstanceSettingsBundle\Section\SectionGroups;
@@ -36,6 +38,8 @@ use Nowo\InstanceSettingsBundle\SectionTest\SectionTestRunner;
 use Nowo\InstanceSettingsBundle\Security\AccessGuard;
 use Nowo\InstanceSettingsBundle\Security\InstanceSettingsAccessCheckerInterface;
 use Nowo\InstanceSettingsBundle\Settings\InstanceSettingsInterface;
+use Nowo\InstanceSettingsBundle\Settings\MultiSectionSettingsWriterInterface;
+use Nowo\InstanceSettingsBundle\Settings\SectionSave;
 use Nowo\InstanceSettingsBundle\Settings\SectionSnapshot;
 use Nowo\InstanceSettingsBundle\Settings\SnapshotSettingsWriterInterface;
 use Nowo\InstanceSettingsBundle\Ui\ImagePreview;
@@ -61,6 +65,7 @@ use Symfony\Component\HttpFoundation\Session\FlashBagAwareSessionInterface;
 use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 use Symfony\Component\Routing\Exception\ExceptionInterface as RoutingException;
 use Symfony\Component\Routing\Generator\UrlGeneratorInterface;
+use Symfony\Component\Translation\TranslatableMessage;
 use Symfony\Contracts\Translation\TranslatorInterface;
 use Twig\Environment;
 
@@ -300,6 +305,10 @@ final readonly class SettingsSectionEmbedder
             $expiryWarnings = $this->expiringSecrets->warnings($section);
         }
 
+        // 1.28: env-locked plain fields (disabled rows naming their source) and the attached sections this user may open.
+        $envLocked = EnvLocks::sources($definition, $fields);
+        $attached  = $this->attachedSections($section);
+
         $form = $this->formFactory->create(SettingsSectionType::class, $data, [
             'section'            => $definition,
             'fields'             => $fields,
@@ -313,9 +322,13 @@ final readonly class SettingsSectionEmbedder
             'secret_expiry_dates'    => $expiryDates,
             'secret_expiry_warnings' => $expiryWarnings,
             'locked_secrets'         => $locked,
+            'env_locked'             => $envLocked,
             // 1.19: the section as this editor sees it (a save keeps what another editor saved meanwhile).
             'base_token' => $this->settings instanceof SnapshotSettingsWriterInterface ? $this->settings->snapshot($section)?->token() : null,
         ]);
+        foreach ($attached as $name => [$attachedDefinition, $attachedFields, $attachedLocks]) {
+            $form->add(SettingsSectionType::attachedKey($name), SettingsSectionType::class, $this->attachedOptions($form, $name, $attachedDefinition, $attachedFields, $attachedLocks));
+        }
         $form->handleRequest($request);
         // 1.14: the field groups as subtabs (one form: hidden panels still submit their fields); [] = stacked.
         $groups         = ($options->sectionLayout ?? $this->sectionLayout) === SectionLayout::Tabs ? SectionGroups::resolve($definition, $fields) : [];
@@ -332,11 +345,13 @@ final readonly class SettingsSectionEmbedder
         $status = $form->isSubmitted() ? Response::HTTP_UNPROCESSABLE_ENTITY : Response::HTTP_OK;
         if ($refused === [] && $form->isSubmitted() && $form->isValid()) {
             try {
-                $values  = $this->submittedValues($form, $fields, $hiddenSecrets, $expiryDates, $locked);
+                $values  = $this->submittedValues($form, $fields, $hiddenSecrets, $expiryDates, $locked, array_keys($envLocked));
                 $base    = $this->settings instanceof SnapshotSettingsWriterInterface && $form->has(SettingsSectionType::BASE_FIELD) ? SectionSnapshot::fromToken($section, $form->get(SettingsSectionType::BASE_FIELD)->getData()) : null;
-                $changed = $base instanceof SectionSnapshot && $this->settings instanceof SnapshotSettingsWriterInterface
-                    ? $this->settings->saveSince($section, $values, $base, SettingsChangedEvent::ORIGIN_FORM)
-                    : $this->settings->save($section, $values, SettingsChangedEvent::ORIGIN_FORM);
+                $changed = match (true) {
+                    $attached !== []                                                                               => $this->saveWithAttached($form, $section, $values, $base, $attached),
+                    $base instanceof SectionSnapshot && $this->settings instanceof SnapshotSettingsWriterInterface => $this->settings->saveSince($section, $values, $base, SettingsChangedEvent::ORIGIN_FORM),
+                    default                                                                                        => $this->settings->save($section, $values, SettingsChangedEvent::ORIGIN_FORM),
+                };
                 $this->addFlash('success', $this->trans($changed === [] ? 'flash.unchanged' : 'flash.saved'));
 
                 // 1.14: back to the open subtab (a known group code only, never a raw request value).
@@ -347,16 +362,18 @@ final readonly class SettingsSectionEmbedder
 
                 return new RedirectResponse($requestedGroup === null ? $hostUrls[$section] : $this->withQueryParameter($hostUrls[$section], $groupParameter, $requestedGroup));
             } catch (InvalidSettingValueException $e) {
-                foreach ($e->violations as $name => $messages) {
-                    foreach ($messages as $message) {
-                        $form->get($name)->addError(new FormError($message));
-                    }
+                self::addViolations($form, $e);
+            } catch (InvalidSectionValuesException $e) {
+                // 1.28: every refused section (the host or an attached one) shows its errors in its own rows; nothing saved.
+                foreach ($e->sections as $name => $refusal) {
+                    self::addViolations(self::sectionForm($form, $section, $name), $refusal);
                 }
             } catch (SettingsConflictException $e) {
                 // 1.19: another editor changed these fields since the page was opened; nothing was saved (409).
                 $status = Response::HTTP_CONFLICT;
+                $target = self::sectionForm($form, $section, $e->section);
                 foreach ($e->fields as $name) {
-                    ($form->has($name) ? $form->get($name) : $form)->addError(new FormError($this->trans(self::CONFLICT_ERROR)));
+                    ($target->has($name) ? $target->get($name) : $target)->addError(new FormError($this->trans(self::CONFLICT_ERROR)));
                 }
             }
         }
@@ -427,6 +444,149 @@ final readonly class SettingsSectionEmbedder
         ] + ($options instanceof SectionEmbedOptions ? ['embedded' => true] : []) + $extra);
 
         return new Response($content, $status);
+    }
+
+    /**
+     * 1.28: the sections attached to `$host` that the current user may open (their own area, `security.area_roles.<section>`):
+     * name => [definition, fields, env-locked sources]. A section the user may not open is left out of the page, so a
+     * value posted for it is an extra field and the whole form is refused (deny by default). Saving attached sections
+     * needs a store that saves several sections in one unit ({@see MultiSectionSettingsWriterInterface}).
+     *
+     * @throws LogicException when the host has attached sections and the store cannot save them together
+     *
+     * @return array<string, array{0: SettingsSectionInterface, 1: array<string, SettingField>, 2: array<string, string>}>
+     */
+    private function attachedSections(string $host): array
+    {
+        $attached = [];
+        foreach ($this->registry->attachedTo($host) as $name) {
+            $this->multiSectionWriter($host);
+            if (!$this->guard->isGranted($name)) {
+                continue;
+            }
+            $definition      = $this->registry->get($name);
+            $fields          = $this->registry->fields($name);
+            $attached[$name] = [$definition, $fields, EnvLocks::sources($definition, $fields)];
+        }
+
+        return $attached;
+    }
+
+    /**
+     * The store as a multi-section writer (1.28), for a host section with attached sections.
+     *
+     * @throws LogicException when the aliased store cannot save several sections in one unit of work
+     */
+    private function multiSectionWriter(string $host): MultiSectionSettingsWriterInterface
+    {
+        if (!$this->settings instanceof MultiSectionSettingsWriterInterface) {
+            throw new LogicException(sprintf('Instance settings section "%s" has attached sections (nowo_instance_settings.attached_sections): the aliased InstanceSettingsInterface must implement MultiSectionSettingsWriterInterface to save them in one unit of work.', $host));
+        }
+
+        return $this->settings;
+    }
+
+    /**
+     * Options of the fieldset of an attached section (1.28): its own fields, values, env-locked rows and snapshot token,
+     * its label and intro (in its own translation domain), no CSRF token of its own (the page form's token covers it).
+     *
+     * @param FormInterface<mixed> $form the host section's form
+     * @param array<string, SettingField> $fields
+     * @param array<string, string> $envLocked
+     *
+     * @return array<string, mixed>
+     */
+    private function attachedOptions(FormInterface $form, string $name, SettingsSectionInterface $definition, array $fields, array $envLocked): array
+    {
+        $key    = SettingsSectionType::attachedKey($name);
+        $domain = $definition->getTranslationDomain();
+        $intro  = $definition->getIntro();
+
+        return [
+            'section'            => $definition,
+            'fields'             => $fields,
+            'mapped'             => false,
+            'data'               => $this->settings->getSection($name),
+            'csrf_protection'    => false,
+            'label'              => $definition->getLabel(),
+            'translation_domain' => $domain,
+            'help'               => match (true) {
+                $intro instanceof Label               => new TranslatableMessage($intro->key, $intro->params, $intro->domain),
+                $intro instanceof TranslatableMessage => new TranslatableMessage($intro->getMessage(), $intro->getParameters(), $intro->getDomain() ?? $domain),
+                is_string($intro)                     => new TranslatableMessage($intro, [], $domain),
+                default                               => null,
+            },
+            'row_attr'          => [SettingsSectionType::ATTACHED_ATTRIBUTE => $name],
+            'block_prefix'      => SettingsSectionType::ATTACHED_BLOCK_PREFIX,
+            'env_locked'        => $envLocked,
+            'presence_marker'   => true,
+            'visible_when_root' => $form->getName() === '' ? $key : $form->getName() . '[' . $key . ']',
+            'base_token'        => $this->settings instanceof SnapshotSettingsWriterInterface ? $this->settings->snapshot($name)?->token() : null,
+        ];
+    }
+
+    /**
+     * Saves the host section and its attached sections in one unit of work (1.28): the host first, then each attached
+     * section whose fieldset was submitted, all under their own section locks taken in the lock order; nothing is saved
+     * when any of them is refused or conflicts.
+     *
+     * @param FormInterface<mixed> $form
+     * @param array<string, mixed> $values the host section's values
+     * @param array<string, array{0: SettingsSectionInterface, 1: array<string, SettingField>, 2: array<string, string>}> $attached
+     *
+     * @return list<string> the saved keys (`<field>` of the host, `<section>.<field>` of an attached section)
+     */
+    private function saveWithAttached(FormInterface $form, string $section, array $values, ?SectionSnapshot $base, array $attached): array
+    {
+        $saves = [new SectionSave($section, $values, $base)];
+        foreach ($attached as $name => [, $fields, $envLocked]) {
+            $child = $form->get(SettingsSectionType::attachedKey($name));
+            if ($child->get(SettingsSectionType::PRESENCE_FIELD)->getData() !== '1') {
+                // A request without the fieldset (an older page) leaves the attached section as stored.
+                continue;
+            }
+            $saves[] = new SectionSave(
+                $name,
+                $this->submittedValues($child, $fields, HiddenSecrets::Drop, [], [], array_keys($envLocked)),
+                $child->has(SettingsSectionType::BASE_FIELD) ? SectionSnapshot::fromToken($name, $child->get(SettingsSectionType::BASE_FIELD)->getData()) : null,
+            );
+        }
+        $saved = [];
+        foreach ($this->multiSectionWriter($section)->saveAll($saves, SettingsChangedEvent::ORIGIN_FORM) as $name => $fields) {
+            foreach ($fields as $field) {
+                $saved[] = $name === $section ? $field : $name . '.' . $field;
+            }
+        }
+
+        return $saved;
+    }
+
+    /**
+     * The form of `$name` on the page of `$host`: the page form itself, or the fieldset of an attached section (1.28).
+     *
+     * @param FormInterface<mixed> $form
+     *
+     * @return FormInterface<mixed>
+     */
+    private static function sectionForm(FormInterface $form, string $host, string $name): FormInterface
+    {
+        $key = SettingsSectionType::attachedKey($name);
+
+        return $name !== $host && $form->has($key) ? $form->get($key) : $form;
+    }
+
+    /**
+     * The messages of a refused save on the rows of its form (a field without a row: on the form itself).
+     *
+     * @param FormInterface<mixed> $form
+     */
+    private static function addViolations(FormInterface $form, InvalidSettingValueException $e): void
+    {
+        foreach ($e->violations as $name => $messages) {
+            foreach ($messages as $message) {
+                ($form->has($name) ? $form->get($name) : $form)->addError(new FormError($message));
+            }
+        }
     }
 
     /**
@@ -524,15 +684,19 @@ final readonly class SettingsSectionEmbedder
      *                                            deletes it.
      * @param array<string, DateTimeImmutable> $expiryDates stored expiry dates (field => date)
      * @param list<string> $locked locked secret rows (field names)
+     * @param list<string> $envLocked 1.28: env-locked plain rows (disabled; never sent to the store)
      *
      * @return array<string, mixed>
      */
-    private function submittedValues(FormInterface $form, array $fields, HiddenSecrets $hiddenSecrets, array $expiryDates = [], array $locked = []): array
+    private function submittedValues(FormInterface $form, array $fields, HiddenSecrets $hiddenSecrets, array $expiryDates = [], array $locked = [], array $envLocked = []): array
     {
         /** @var array<string, mixed> $data */
         $data   = (array) $form->getData();
         $values = [];
         foreach ($fields as $name => $field) {
+            if (in_array($name, $envLocked, true)) {
+                continue;
+            }
             if (!$field->isVisibleFor($data) && (!$field->secret || $hiddenSecrets !== HiddenSecrets::KeepTyped)) {
                 // Hidden for the submitted provider (1.3): neither validated nor written; its stored row is kept,
                 // except an explicit "clear" on a secret, which deletes it (never writes a value).

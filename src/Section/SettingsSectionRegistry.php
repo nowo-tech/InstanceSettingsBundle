@@ -7,6 +7,7 @@ namespace Nowo\InstanceSettingsBundle\Section;
 use LogicException;
 use Nowo\InstanceSettingsBundle\Exception\UnknownSettingException;
 use Nowo\InstanceSettingsBundle\File\GdSupport;
+use Nowo\InstanceSettingsBundle\Runtime\RuntimeSettingAdminGuard;
 
 use function array_key_exists;
 use function array_keys;
@@ -24,6 +25,11 @@ use function sprintf;
  * Definitions are validated on first use (unique section names matching {@see self::NAME_PATTERN}, unique field
  * names, `visible_when` targets: {@see self::assertVisibleWhen()}) and kept for the lifetime of the worker: sections are stateless services and fields are immutable value
  * objects, so the map never holds request data.
+ *
+ * 1.28 (attached sections): `attached_sections` maps a host section to the sections whose fields render and save inside
+ * its page ({@see self::attachedTo()}). The map itself (self-attach, cycles, one host per section) is checked when the
+ * container compiles; the registry checks, with the definitions, that every name is a registered section and that an
+ * attached section has plain fields only ({@see self::assertAttachable()}).
  */
 final class SettingsSectionRegistry
 {
@@ -44,6 +50,11 @@ final class SettingsSectionRegistry
      *                                     False when the registry is built by hand, outside the container
      * @param bool $expiryEnabled 1.17 `expiring_secrets.enabled`: without it the expiry table is not mapped and a field
      *                            declaring `expires: true` fails closed (true when the registry is built by hand)
+     * @param array<string, list<string>> $attachments 1.28 `attached_sections`: host section => attached sections (checked
+     *                                                 by the configuration: no self-attach, no cycle, one host each)
+     * @param RuntimeSettingAdminGuard|null $runtimeSettings 1.28 (audit ZRU-L3): the registered runtime settings
+     *                                                       (`runtime_setting.enabled`): an env-lock on a field that is
+     *                                                       also a runtime setting read from the database fails here
      */
     public function __construct(
         private readonly iterable $sections = [],
@@ -51,7 +62,39 @@ final class SettingsSectionRegistry
         private readonly bool $filesEnabled = true,
         private readonly bool $revealNeedsRateLimiter = false,
         private readonly bool $expiryEnabled = true,
+        private readonly array $attachments = [],
+        private readonly ?RuntimeSettingAdminGuard $runtimeSettings = null,
     ) {
+    }
+
+    /**
+     * 1.28: the sections attached to `$host` (their fields render and save inside its page), in declaration order;
+     * empty for a section without attachments.
+     *
+     * @throws UnknownSettingException for an unknown host section
+     *
+     * @return list<string>
+     */
+    public function attachedTo(string $host): array
+    {
+        $this->entry($host);
+
+        return $this->attachments[$host] ?? [];
+    }
+
+    /**
+     * 1.28: the host section `$section` is attached to, or null.
+     */
+    public function hostOf(string $section): ?string
+    {
+        $this->map();
+        foreach ($this->attachments as $host => $attached) {
+            if (in_array($section, $attached, true)) {
+                return $host;
+            }
+        }
+
+        return null;
     }
 
     /**
@@ -172,6 +215,21 @@ final class SettingsSectionRegistry
     }
 
     /**
+     * An attached section (1.28) renders as a fieldset of its host's form: plain fields only (no secret, no image, no
+     * colour picker), so its rows need no script, no reveal or test endpoint and no file upload of their own.
+     *
+     * @param array<string, SettingField> $fields
+     */
+    private static function assertAttachable(string $section, array $fields): void
+    {
+        foreach ($fields as $field) {
+            if ($field->secret || $field->type === SettingType::Image || $field->type === SettingType::Color) {
+                throw new LogicException(sprintf('Instance settings section "%s" is attached to another section (nowo_instance_settings.attached_sections), so it can only declare plain fields: "%s" is a %s field.', $section, $field->name, $field->secret ? 'secret' : $field->type->value));
+            }
+        }
+    }
+
+    /**
      * @return array{section: SettingsSectionInterface, fields: array<string, SettingField>}
      */
     private function entry(string $section): array
@@ -288,8 +346,26 @@ final class SettingsSectionRegistry
             }
             // 1.14 (audit MP-I2): declared field groups fail here, in every layout, not on the first tabs page.
             SectionGroups::validate($section, $fields);
+            // 1.28 (audit ZRU-L4): the env-lock targets, whether their source is set now or not.
+            foreach (EnvLocks::validate($section, $fields) as $field => $source) {
+                if ($this->runtimeSettings?->readsTheStore($name, $field) === true) {
+                    // Audit ZRU-L3: the runtime-setting source reads the stored row, which a lock would not override.
+                    throw new LogicException(sprintf('Instance settings section "%s" locks "%s" by %s, but "%s.%s" is also a runtime setting read from the database (source db / db_then_env): its runtime reads would not see the lock. Give the runtime setting "source: env" or drop the env-lock.', $name, $field, $source, $name, $field));
+                }
+            }
 
             $map[$name] = ['section' => $section, 'fields' => $fields];
+        }
+        foreach ($this->attachments as $host => $attached) {
+            if (!array_key_exists($host, $map)) {
+                throw new LogicException(sprintf('nowo_instance_settings.attached_sections: the host section "%s" is not a registered instance settings section.', $host));
+            }
+            foreach ($attached as $name) {
+                if (!array_key_exists($name, $map)) {
+                    throw new LogicException(sprintf('nowo_instance_settings.attached_sections: the section "%s" attached to "%s" is not a registered instance settings section.', $name, $host));
+                }
+                self::assertAttachable($name, $map[$name]['fields']);
+            }
         }
 
         // @igor-ignore - Immutable section definitions resolved once per worker from stateless tagged services; no request data.

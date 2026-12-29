@@ -12,10 +12,13 @@ final readonly class ImportResult
     /**
      * @param array<string, list<string>> $changes section or provider name => changed keys
      * @param bool $dryRun nothing was written
+     * @param array<string, string> $skipped 1.28: `section.field` => source name of every env-locked field the file
+     *                                       carried, left as the environment sets it (never a value)
      */
     public function __construct(
         public array $changes,
         public bool $dryRun = false,
+        public array $skipped = [],
     ) {
     }
 

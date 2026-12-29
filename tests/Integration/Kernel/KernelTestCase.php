@@ -53,8 +53,9 @@ abstract class KernelTestCase extends TestCase
      * @param list<BundleInterface> $extraBundles 1.21: more bundles (NowoNotifyKitBundle)
      * @param string|null $databaseUrl 1.21: a shared database (two "servers" on one SQLite file); null = in-memory
      * @param bool $createSchema 1.21: create the schema (false for the second kernel on a shared database)
+     * @param bool $workerNoReset 1.28: no services resetter between requests (FrankenPHP worker mode, kernel reset false)
      */
-    protected function bootKernel(array $config = [], array $services = [], array $without = [], ?Closure $routes = null, bool $debug = false, bool $fixtures = true, array $extensions = [], bool $hostDefaultDriver = false, array $extraBundles = [], ?string $databaseUrl = null, bool $createSchema = true): InstanceSettingsTestKernel
+    protected function bootKernel(array $config = [], array $services = [], array $without = [], ?Closure $routes = null, bool $debug = false, bool $fixtures = true, array $extensions = [], bool $hostDefaultDriver = false, array $extraBundles = [], ?string $databaseUrl = null, bool $createSchema = true, bool $workerNoReset = false): InstanceSettingsTestKernel
     {
         $id     = (string) preg_replace('/\W+/', '_', static::class . '_' . $this->name() . '_' . count($this->kernels));
         $kernel = new InstanceSettingsTestKernel(
@@ -82,6 +83,7 @@ abstract class KernelTestCase extends TestCase
             $hostDefaultDriver,
             $databaseUrl,
             extraBundles: $extraBundles,
+            workerNoReset: $workerNoReset,
         );
         $this->kernels[] = $kernel;
         $kernel->boot();

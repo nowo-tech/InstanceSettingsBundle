@@ -4,6 +4,7 @@
 
 - [Full reference](#full-reference)
 - [doctrine](#doctrine)
+- [attached_sections (1.28)](#attached_sections-128)
 - [web_ui](#web_ui)
   - [Layout and CSS stack (UiKit)](#layout-and-css-stack-uikit)
   - [Section icons and hidden sections (1.16)](#section-icons-and-hidden-sections-116)
@@ -45,6 +46,7 @@ nowo_instance_settings:
     doctrine:
         table_prefix: ''               # letters, digits, underscores; 'app_' => app_instance_setting_value
         entity_manager: null           # 1.11: source manager of the bundle's private one (null = the one mapping the entity)
+    attached_sections: {}              # 1.28: host section => [sections rendered and saved inside its page]
     web_ui:
         enabled: true                  # false = no admin UI (no routes, no controller); PHP / Twig / CLI stay
         path_prefix: /admin/settings   # absolute path; protect it with security.access_control
@@ -144,6 +146,20 @@ Unknown keys are rejected. Security switches (`web_ui.enabled`, `security.allow_
 | --- | --- | --- |
 | `table_prefix` | `''` | Prefix of the bundle table **and** its index names (REQ-ORM-002), applied by `TablePrefixListener` on `loadClassMetadata` to the bundle entity only. `app_` gives `app_instance_setting_value` and `app_uniq_instance_setting_value_section_name`. |
 | `entity_manager` | `null` | Source entity manager of the bundle's private one (1.11). `null`: the manager that maps `SettingValue` (the default one; mapping prepended as before). A literal name: the entities are mapped on that manager only (removed from the others, `auto_mapping` and a default metadata driver such as DoctrineBundle 3.4 `auto_discover_entities` included; the latter fixed in Unreleased) and the build fails when it does not exist. Either way the bundle reads and writes through its own private manager on that connection: it never flushes, clears or resets yours. |
+
+## attached_sections (1.28)
+
+`host section => list of attached sections`. The fields of each attached section render as a fieldset of the host
+section's form and save with it, in one unit of work. Each field keeps its own key, and each attached section keeps its
+own area check (`security.area_roles.<section>`), lock, audit line, event and validation. See
+[USAGE: Attached sections](USAGE.md#attached-sections-128).
+
+| Check | When |
+| --- | --- |
+| Lower snake case names, no self-attach, one host per section, one level deep (no chain, no cycle) | container compile (`InvalidConfigurationException`) |
+| Every name is a registered section; an attached section declares plain fields only (no secret, image or colour) | when the section definitions load (`LogicException`, first use of the registry) |
+
+Attached sections are added to `web_ui.navigation_hidden`. Prepended configurations merge by host.
 
 ## web_ui
 
@@ -1025,6 +1041,15 @@ secrets may leave the instance, how long deleted data is kept). So every key is 
 | `process_cache.*`, `runtime_setting.version_token` | bool / string / int / enum | see [Process cache](#process-cache-127) | no | yes | compile-time wiring of the read path (which services and pool exist); the cache must be known before any setting is read |
 | `brand.fallback_provider`, `brand.preset_picker`, `brand.defaults.*`, `brand.extra_images`, `brand.error_illustrations.*` | string / enum / map | see [brand](#brand) | no | yes | the defaults shown **while nothing is stored**: the stored brand values are already the database path, so these stay the configured fallback |
 | `files.crop.*`, `web_ui.unlayered_styles`, `web_ui.section_layout`, `web_ui.section_group_parameter`, `web_ui.section_icons`, `web_ui.navigation_hidden` | map / bool / enum / string | see [web_ui](#web_ui) and [files](#files) | no | yes | presentation of the admin UI |
+| `attached_sections` (1.28) | map | `{}` | no | yes | wiring of the admin pages (which form a section's fields render in); every attached section keeps its own area check |
+
+**Env-locked fields of other bundles (1.28).** A bundle whose setting is DB-capable keeps the REQ-RUNTIME-004 switch in
+its own configuration and tells the store through its section (`SettingsSectionEnvLocksInterface::getEnvLocks()`
+yielding `SettingFallback::locked($field, $configuredValue, 'ENV_NAME')`, the value object of the fallback port). While the configured value is set, the environment wins and the field is read-only in
+the form (the source named, no value of another field); while it is empty, the stored value applies and the field is
+editable. Only plain fields can be locked: third-party credentials stay encrypted in the database. With
+`runtime_setting.enabled`, a locked field cannot also be a runtime setting with `source: db` / `db_then_env` (the
+definitions fail to load). See [USAGE: Env-locked fields](USAGE.md#env-locked-fields-128).
 
 The bundle owns no secret of its own in configuration: stored secret fields are encrypted with the DoctrineEncrypt key,
 which is env-only (rule 6, root encryption key). The bundle itself makes no outbound request (a section Test button runs

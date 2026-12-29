@@ -3,6 +3,9 @@
 ## Table of contents
 
 - [Unreleased](#unreleased)
+- [To 1.28.0](#to-1280)
+  - [Opt in: attached sections (`attached_sections`)](#opt-in-attached-sections-attached_sections)
+  - [Opt in: env-locked fields (`SettingFallback::locked()`)](#opt-in-env-locked-fields-settingfallbacklocked)
 - [To 1.27.0](#to-1270)
   - [Opt in: process cache (`process_cache.enabled`)](#opt-in-process-cache-process_cacheenabled)
 - [To 1.26.0](#to-1260)
@@ -62,6 +65,56 @@
   - [Breaking changes](#breaking-changes)
 
 ## Unreleased
+
+## To 1.28.0
+
+From **1.27.0**:
+
+```bash
+composer update nowo-tech/instance-settings-bundle
+```
+
+No change is needed: both features are opt-in and 1.27 behaviour is unchanged. **No schema change** (no DDL on any
+platform: SQLite, MySQL 8.4 / 9.7, MariaDB 11.4, PostgreSQL 16); the attached sections reuse the existing rows and
+section-lock sentinels.
+
+### Opt in: attached sections (`attached_sections`)
+
+```yaml
+# config/packages/nowo_instance_settings.yaml
+nowo_instance_settings:
+    attached_sections:
+        slack: [slack_import]   # host section => sections shown and saved inside its page
+```
+
+- The attached section (`slack_import`) declares **plain fields only** (no secret, image or colour field).
+- It has no tab of its own (it is added to `web_ui.navigation_hidden`); `/sections/slack_import` and
+  `InstanceSettingsInterface::get('slack_import.app_mode')` keep working.
+- Give it its own area if needed: `security.area_roles.slack_import`. A user without it sees the host page without the
+  fieldset, and a POST carrying the fieldset is refused.
+- A custom `InstanceSettingsInterface` alias must also implement `MultiSectionSettingsWriterInterface` to render a host
+  section with attached sections (the page refuses to save them one by one).
+- A host template that renders the form fields one by one must render the `attached:<section>` child too (a request
+  without it leaves the attached section as stored).
+
+### Opt in: env-locked fields (`SettingFallback::locked()`)
+
+A section implements the new `SettingsSectionEnvLocksInterface` and yields `SettingFallback::locked('app_mode', $value,
+'SLACK_APP_MODE')` from `getEnvLocks()` with its configured value (usually `%env(default::SLACK_APP_MODE)%`).
+`getFallbacks()` is not read for locks (it is still read by the seeders only), so existing fallback providers are
+unchanged. To let `nowo:instance-settings:seed-from-fallbacks` copy the value into the store (the DB-only migration
+path: seed, then unset the variable), yield the same entry from `getFallbacks()` too.
+
+- Yield every lock on every call, with a `null` value while its source is unset: the locks are checked when the section
+  definitions load (an unknown, secret, image or colour field, an entry not built with `locked()` or two locks on one
+  field fail at boot).
+- With `runtime_setting.enabled`, a field cannot be both env-locked and a runtime setting read from the database
+  (`source: db` / `db_then_env`): its runtime reads would not see the lock, so the definitions fail to load. Give the
+  runtime setting `source: env` or drop the lock.
+- A locked value the field refuses no longer breaks the section: an error is logged (key and source) and that key reads
+  its stored value or default, still locked.
+- Export leaves env-locked fields out; import skips them and reports them (`ImportResult::$skipped`) instead of
+  applying the file's value. A file exported before 1.28 still imports.
 
 ## To 1.27.0
 

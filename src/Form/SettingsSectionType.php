@@ -12,6 +12,7 @@ use Nowo\FormKitBundle\Attribute\FormKitConfig;
 use Nowo\FormKitBundle\Form\FormOptionsTrait;
 use Nowo\InstanceSettingsBundle\Expiry\ExpiringSecret;
 use Nowo\InstanceSettingsBundle\NowoInstanceSettingsBundle;
+use Nowo\InstanceSettingsBundle\Section\EnvLocks;
 use Nowo\InstanceSettingsBundle\Section\HiddenSecrets;
 use Nowo\InstanceSettingsBundle\Section\SettingField;
 use Nowo\InstanceSettingsBundle\Section\SettingsSectionInterface;
@@ -43,6 +44,7 @@ use Symfony\Component\Form\Util\StringUtil;
 use Symfony\Component\OptionsResolver\Exception\InvalidOptionsException;
 use Symfony\Component\OptionsResolver\Options;
 use Symfony\Component\OptionsResolver\OptionsResolver;
+use Symfony\Component\Translation\TranslatableMessage;
 
 use function abs;
 use function array_replace_recursive;
@@ -89,6 +91,12 @@ final class SettingsSectionType extends AbstractType
     /** Placeholder handed to {@see SecretType} as `current_value` when a secret is stored (only its presence counts). */
     private const STORED_SECRET_MARKER = 'stored';
 
+    /**
+     * 1.28: hidden child of an attached section's fieldset (option `presence_marker`), `1` when the fieldset was
+     * submitted: a request without the fieldset leaves the attached section as stored.
+     */
+    public const PRESENCE_FIELD = '_present';
+
     /** 1.19: hidden child carrying the {@see SectionSnapshot} token of the section as the editor opened it. */
     public const BASE_FIELD = '_base';
 
@@ -131,21 +139,46 @@ final class SettingsSectionType extends AbstractType
     /** Suffix of the form child of a locked row's Replace box (1.17); a colon never occurs in a field name. */
     public const REPLACE_SUFFIX = ':replace';
 
+    /**
+     * Row attribute of an env-locked plain row (1.28, {@see EnvLocks}), carrying its field name: the input is disabled
+     * (the browser does not submit it and the form ignores any value posted for it) and the help names the source.
+     */
+    public const ENV_LOCKED_ATTRIBUTE = 'data-nowo-instance-settings-env-locked';
+
+    /** Translation key (bundle domain) of the help of an env-locked row (1.28): `%source%` = the source name. */
+    public const ENV_LOCKED_HELP = 'env_lock.help';
+
+    /**
+     * Row attribute of the fieldset of an attached section (1.28, `attached_sections`), carrying the attached section's
+     * name.
+     */
+    public const ATTACHED_ATTRIBUTE = 'data-nowo-instance-settings-attached';
+
+    /** Block prefix of an attached section's fieldset (1.28, {@see self::ATTACHED_FORM_THEME}). */
+    public const ATTACHED_BLOCK_PREFIX = 'nowo_instance_settings_attached_section';
+
+    /** Form theme of an attached section's fieldset (1.28): a `<fieldset>` named by its `<legend>`. */
+    public const ATTACHED_FORM_THEME = '@NowoInstanceSettingsBundle/Form/attached_section.html.twig';
+
+    /** Prefix of the form child of an attached section (1.28): `attached:<section>`; a colon never occurs in a field name. */
+    public const ATTACHED_PREFIX = 'attached:';
+
     /** Row attribute of an expiry date row within the warning window (1.17): `expiring` or `expired`. */
     public const EXPIRY_STATE_ATTRIBUTE = 'data-nowo-instance-settings-expiry';
 
     /**
      * Adds one form field per setting field.
      *
-     * @param array{section: SettingsSectionInterface, fields: array<string, SettingField>, stored_secrets: array<string, bool>, stored_images: array<string, bool>, stored_image_urls: array<string, string>, hidden_secrets: HiddenSecrets, revealable_secrets: list<string>, secret_expiry_dates: array<string, DateTimeImmutable>, secret_expiry_warnings: array<string, ExpiringSecret>, locked_secrets: list<string>, base_token: string|null} $options
+     * @param array{section: SettingsSectionInterface, fields: array<string, SettingField>, stored_secrets: array<string, bool>, stored_images: array<string, bool>, stored_image_urls: array<string, string>, hidden_secrets: HiddenSecrets, revealable_secrets: list<string>, secret_expiry_dates: array<string, DateTimeImmutable>, secret_expiry_warnings: array<string, ExpiringSecret>, locked_secrets: list<string>, base_token: string|null, env_locked: array<string, string>, visible_when_root: string|null, presence_marker: bool} $options
      */
     public function buildForm(FormBuilderInterface $builder, array $options): void
     {
         $domain    = $options['section']->getTranslationDomain();
-        $root      = $builder->getName();
+        $root      = $options['visible_when_root'] ?? $builder->getName();
         $dependent = [];
         foreach ($options['fields'] as $name => $field) {
             $rowAttr = [];
+            $source  = $options['env_locked'][$name] ?? null;
             if ($field->visibleWhen !== null) {
                 $controller  = $field->visibleWhen['field'];
                 $rowAttr     = VisibleWhen::attributes($root === '' ? $controller : $root . '[' . $controller . ']', $field->visibleWhen['in']);
@@ -230,6 +263,14 @@ final class SettingsSectionType extends AbstractType
                 continue;
             }
 
+            if ($source !== null) {
+                // 1.28: env-locked (plain rows only; EnvLocks refuses a lock on a secret or an image): read-only
+                // (disabled: never submitted, a posted value is ignored) and the source named in the help.
+                $base['row_attr'] = ($base['row_attr'] ?? []) + [self::ENV_LOCKED_ATTRIBUTE => $name];
+                $base['disabled'] = true;
+                $base['required'] = false;
+                $base['help']     = new TranslatableMessage(self::ENV_LOCKED_HELP, ['%source%' => $source], NowoInstanceSettingsBundle::TRANSLATION_DOMAIN);
+            }
             [$type, $extra] = self::widget($field);
             if ($field->hasThemeCards()) {
                 // 1.6 SettingField::withThemeCards(): the same choice as radio cards with swatches.
@@ -239,9 +280,18 @@ final class SettingsSectionType extends AbstractType
             if ($field->type === SettingType::Choice) {
                 $extra['choice_translation_domain'] = $domain;
             }
-            $this->addWithDefaults($builder, $name, $type, array_replace_recursive($base, $extra, $field->formOptions));
+            $fieldOptions = array_replace_recursive($base, $extra, $field->formOptions);
+            if ($source !== null) {
+                // 1.28: the field's own form options never re-enable an env-locked row.
+                $fieldOptions['disabled'] = true;
+            }
+            $this->addWithDefaults($builder, $name, $type, $fieldOptions);
         }
 
+        if ($options['presence_marker']) {
+            // 1.28: an attached section's fieldset says it was submitted (a request without it never clears its fields).
+            $builder->add(self::PRESENCE_FIELD, HiddenType::class, ['mapped' => false, 'data' => '1']);
+        }
         if ($options['base_token'] !== null) {
             // 1.19 (Beacon spec 239): the section as the editor opened it, so a save keeps what another editor saved meanwhile.
             $builder->add(self::BASE_FIELD, HiddenType::class, ['mapped' => false, 'data' => $options['base_token']]);
@@ -254,6 +304,14 @@ final class SettingsSectionType extends AbstractType
                 self::keepHiddenFields($event, $dependent, $keepTyped, $locked);
             });
         }
+    }
+
+    /**
+     * Form child name of an attached section (1.28): `attached:<section>`.
+     */
+    public static function attachedKey(string $section): string
+    {
+        return self::ATTACHED_PREFIX . $section;
     }
 
     /**
@@ -325,7 +383,9 @@ final class SettingsSectionType extends AbstractType
         foreach ($dependent as $field) {
             $controller = $field->visibleWhen['field'] ?? '';
             if ($form->has($controller)) {
-                $controllers[$controller] = self::submittedValue($form->get($controller), $data[$controller] ?? null);
+                // 1.28: a disabled (env-locked) controller is never submitted: its value is the one the form shows.
+                $child                    = $form->get($controller);
+                $controllers[$controller] = $child->isDisabled() ? $child->getData() : self::submittedValue($child, $data[$controller] ?? null);
             }
         }
 
@@ -400,7 +460,10 @@ final class SettingsSectionType extends AbstractType
      * `secret_expiry_dates` (1.17: field => stored expiry date) and `secret_expiry_warnings` (1.17: field =>
      * {@see ExpiringSecret} within the warning window), `locked_secrets` (1.17: the secret rows locked by
      * `web_ui.reveal_in_input`; each gets a Replace box), `base_token` (1.19: the {@see SectionSnapshot} token of the
-     * section as shown, in the hidden {@see self::BASE_FIELD} child; null = none).
+     * section as shown, in the hidden {@see self::BASE_FIELD} child; null = none), `env_locked` (1.28: field => source of
+     * the env-locked plain rows, disabled with the source in their help), `visible_when_root` (1.28: the full name of
+     * this form in the page, for an attached section nested in its host's form; null = the form's own name),
+     * `presence_marker` (1.28: add the hidden {@see self::PRESENCE_FIELD} child of an attached section's fieldset).
      */
     public function configureOptions(OptionsResolver $resolver): void
     {
@@ -423,6 +486,12 @@ final class SettingsSectionType extends AbstractType
         $resolver->setDefault('revealable_secrets', []);
         $resolver->setDefault('base_token', null);
         $resolver->setAllowedTypes('base_token', ['null', 'string']);
+        $resolver->setDefault('env_locked', []);
+        $resolver->setAllowedTypes('env_locked', 'string[]');
+        $resolver->setDefault('visible_when_root', null);
+        $resolver->setDefault('presence_marker', false);
+        $resolver->setAllowedTypes('presence_marker', 'bool');
+        $resolver->setAllowedTypes('visible_when_root', ['null', 'string']);
         $resolver->setDefault('locked_secrets', []);
         $resolver->setAllowedTypes('locked_secrets', 'string[]');
         $resolver->setDefault('secret_expiry_dates', []);

@@ -43,6 +43,7 @@ use Twig\Environment;
 use function array_keys;
 use function count;
 use function date;
+use function implode;
 use function is_string;
 use function json_encode;
 
@@ -284,6 +285,10 @@ final class SettingsController extends AbstractController
 
         $count = count($result->changedKeys());
         $this->addFlash('success', $this->trans($dryRun ? 'portability.import.dry_run_ok' : 'portability.import.done', ['%count%' => $count]));
+        if ($result->skipped !== []) {
+            // 1.28 (audit ZRU-L2): env-locked fields of the file, left as the environment sets them (keys only).
+            $this->addFlash('warning', $this->trans('portability.import.skipped_locked', ['%keys%' => implode(', ', array_keys($result->skipped))]));
+        }
 
         return $this->redirectToRoute(InstanceSettingsRoutes::PORTABILITY);
     }

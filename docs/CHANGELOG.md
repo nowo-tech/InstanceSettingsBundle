@@ -49,6 +49,39 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- **Attached sections (`attached_sections`, 1.28, Beacon D-20261229-14).** `attached_sections: {slack: [slack_import]}`
+  renders and saves the fields of `slack_import` inside the `slack` section's page, as a fieldset of the same form, so a
+  host can add its own keys to a section another bundle owns (SlackKit's Slack page) without an override. Each attached
+  field keeps its own key (`slack_import.app_mode`, no prefix; read it with the normal API), and each attached section
+  keeps its own area check (`security.area_roles.<section>`), section lock, audit line, `SettingsChangedEvent`,
+  validation, save filter, runtime-setting validator and snapshot token (1.19 merge / 409). The page form's CSRF token
+  covers the fieldset. A user who may open the host but not an attached section never sees its fieldset, and a POST
+  that carries it is refused as an extra field (422, nothing saved). The page saves the host and the attached sections
+  in **one** unit of work through the new `MultiSectionSettingsWriterInterface::saveAll()` (implemented by
+  `InstanceSettings`): every section is validated first (`InvalidSectionValuesException` lists every refused section),
+  then the section locks are taken in the lock order (ascending names, insert-first sentinels, as imports and seeds do)
+  and any refusal or conflict rolls every section back; the process cache (1.27) is invalidated by the writes, after the
+  commit. An attached section is left out of the tab bar (its URL and API stay, under its own area) and may declare
+  plain fields only. A self-attach, a cycle, a chain or a section attached to two hosts fails when the container
+  compiles; a name that is not a registered section fails when the section definitions load.
+- **Env-locked plain fields (1.28, REQ-RUNTIME-004).** `SettingFallback::locked($field, $value, 'SLACK_APP_MODE')`
+  yielded by the new optional `SettingsSectionEnvLocksInterface::getEnvLocks()` locks a plain field while `$value` is
+  set: `get()` / `getSection()` return that value, the form shows the row disabled with "Set by SLACK_APP_MODE in the
+  server environment" (translated in the seven locales, never another value), a value posted for it is ignored, and
+  `save()` drops the same value and refuses any other (`InstanceSettings::LOCKED_MESSAGE`), also after the section's
+  save filter. The stored row is kept and applies again once the source is unset, so the section's own `%env()%` value
+  is the per-setting env-or-database switch. A locked controller decides `visible_when` (and so `required`) of the
+  fields that depend on it. Only plain fields that are not images or colours can be locked (secrets stay encrypted in
+  the database); every declared lock is checked when the section definitions load, even while its source is empty, and
+  a lock on a field that is also a runtime setting read from the database (`source: db` / `db_then_env`, with
+  `runtime_setting.enabled`) fails there too. A locked value the field refuses affects that key only: an error is
+  logged (key and source, never the value), the key reads its stored value or default and stays locked.
+  Import/export: an export leaves env-locked fields out (the file never carries the environment's value); an import
+  skips the env-locked fields of the file and reports them (`ImportResult::$skipped`: key => source; a warning on the
+  import page and in `nowo:instance-settings:import`), the other fields are applied.
+
 ## [1.27.0] - 2026-12-28
 
 ### Added

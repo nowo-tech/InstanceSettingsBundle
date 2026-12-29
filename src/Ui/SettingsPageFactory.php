@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Nowo\InstanceSettingsBundle\Ui;
 
 use Nowo\InstanceSettingsBundle\Form\SettingColorType;
+use Nowo\InstanceSettingsBundle\Form\SettingsSectionType;
 use Nowo\InstanceSettingsBundle\Form\ThemeCardsType;
 use Nowo\InstanceSettingsBundle\Routing\InstanceSettingsRoutes;
 use Nowo\InstanceSettingsBundle\Section\SettingsSectionInterface;
@@ -149,7 +150,8 @@ final readonly class SettingsPageFactory
     }
 
     /**
-     * Form themes of a section form: the theme-card picker's theme when a row uses {@see ThemeCardsType} (1.6), the
+     * Form themes of a section form (1.28: the attached-section fieldset theme when the form has an attached section):
+     * the theme-card picker's theme when a row uses {@see ThemeCardsType} (1.6), the
      * colour input's theme when a row uses {@see SettingColorType} (1.12); nothing otherwise (pages without such a row
      * render unchanged).
      *
@@ -158,7 +160,7 @@ final readonly class SettingsPageFactory
     public static function formThemes(FormView $form): array
     {
         $themes = [];
-        foreach ([ThemeCardsType::BLOCK_PREFIX => ThemeCardsType::FORM_THEME, SettingColorType::BLOCK_PREFIX => SettingColorType::FORM_THEME] as $prefix => $theme) {
+        foreach ([ThemeCardsType::BLOCK_PREFIX => ThemeCardsType::FORM_THEME, SettingColorType::BLOCK_PREFIX => SettingColorType::FORM_THEME, SettingsSectionType::ATTACHED_BLOCK_PREFIX => SettingsSectionType::ATTACHED_FORM_THEME] as $prefix => $theme) {
             if (self::hasRowOf($form, $prefix)) {
                 $themes[] = $theme;
             }
@@ -198,6 +200,15 @@ final readonly class SettingsPageFactory
         foreach ($form->children as $child) {
             if (isset($child->vars['row_attr'][VisibleWhen::FIELD_ATTRIBUTE])) {
                 return true;
+            }
+            if (!isset($child->vars['row_attr'][SettingsSectionType::ATTACHED_ATTRIBUTE])) {
+                continue;
+            }
+            // 1.28: the rows of an attached section's fieldset count too (one level: attached sections do not nest).
+            foreach ($child->children as $row) {
+                if (isset($row->vars['row_attr'][VisibleWhen::FIELD_ATTRIBUTE])) {
+                    return true;
+                }
             }
         }
 
