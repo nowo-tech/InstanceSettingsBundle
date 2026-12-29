@@ -210,3 +210,5 @@ test:
   hint:
     exception: 'The test could not complete. The details are in the server log.'
     redacted: 'Details were hidden because they matched a stored secret.'
+env_lock:
+  help: "Set by %source% in the server environment: change it there. It cannot be edited here."

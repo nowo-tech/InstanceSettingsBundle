@@ -66,3 +66,15 @@ calendar_oauth:
       status: 'HTTP status %status%'
       fields: 'Fields %fields% of %group%'
       leak: 'exact=%exact% part=%part% safe=%safe% code=%code%'
+slack:
+  label: Slack
+  workspace: Workspace name
+  bot_token: Bot token
+slack_import:
+  label: Slack import
+  intro: How Beacon imports from Slack.
+  app_mode: App mode
+  internal: Internal app
+  distributed: Distributed app
+  enabled: Import enabled
+  batch_size: Batch size

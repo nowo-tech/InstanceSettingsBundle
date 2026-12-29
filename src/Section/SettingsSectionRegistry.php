@@ -24,6 +24,11 @@ use function sprintf;
  * Definitions are validated on first use (unique section names matching {@see self::NAME_PATTERN}, unique field
  * names, `visible_when` targets: {@see self::assertVisibleWhen()}) and kept for the lifetime of the worker: sections are stateless services and fields are immutable value
  * objects, so the map never holds request data.
+ *
+ * 1.28 (attached sections): `attached_sections` maps a host section to the sections whose fields render and save inside
+ * its page ({@see self::attachedTo()}). The map itself (self-attach, cycles, one host per section) is checked when the
+ * container compiles; the registry checks, with the definitions, that every name is a registered section and that an
+ * attached section has plain fields only ({@see self::assertAttachable()}).
  */
 final class SettingsSectionRegistry
 {
@@ -44,6 +49,8 @@ final class SettingsSectionRegistry
      *                                     False when the registry is built by hand, outside the container
      * @param bool $expiryEnabled 1.17 `expiring_secrets.enabled`: without it the expiry table is not mapped and a field
      *                            declaring `expires: true` fails closed (true when the registry is built by hand)
+     * @param array<string, list<string>> $attachments 1.28 `attached_sections`: host section => attached sections (checked
+     *                                                 by the configuration: no self-attach, no cycle, one host each)
      */
     public function __construct(
         private readonly iterable $sections = [],
@@ -51,7 +58,38 @@ final class SettingsSectionRegistry
         private readonly bool $filesEnabled = true,
         private readonly bool $revealNeedsRateLimiter = false,
         private readonly bool $expiryEnabled = true,
+        private readonly array $attachments = [],
     ) {
+    }
+
+    /**
+     * 1.28: the sections attached to `$host` (their fields render and save inside its page), in declaration order;
+     * empty for a section without attachments.
+     *
+     * @throws UnknownSettingException for an unknown host section
+     *
+     * @return list<string>
+     */
+    public function attachedTo(string $host): array
+    {
+        $this->entry($host);
+
+        return $this->attachments[$host] ?? [];
+    }
+
+    /**
+     * 1.28: the host section `$section` is attached to, or null.
+     */
+    public function hostOf(string $section): ?string
+    {
+        $this->map();
+        foreach ($this->attachments as $host => $attached) {
+            if (in_array($section, $attached, true)) {
+                return $host;
+            }
+        }
+
+        return null;
     }
 
     /**
@@ -169,6 +207,21 @@ final class SettingsSectionRegistry
         }
 
         throw new LogicException(sprintf('Instance settings section "%s" declares the revealable secret field "%s", but nowo_instance_settings.security.reveal_rate_limiter is not set: a revealable secret is never served without a rate limit. Declare a limiter in the host (framework: rate_limiter: instance_settings_reveal: { policy: fixed_window, limit: 10, interval: \'1 hour\' }, which needs symfony/rate-limiter) and set nowo_instance_settings.security.reveal_rate_limiter: limiter.instance_settings_reveal. To do without it, drop revealable: true from the field, or switch every reveal off with nowo_instance_settings.security.reveal_roles: [].', $section, $field->name));
+    }
+
+    /**
+     * An attached section (1.28) renders as a fieldset of its host's form: plain fields only (no secret, no image, no
+     * colour picker), so its rows need no script, no reveal or test endpoint and no file upload of their own.
+     *
+     * @param array<string, SettingField> $fields
+     */
+    private static function assertAttachable(string $section, array $fields): void
+    {
+        foreach ($fields as $field) {
+            if ($field->secret || $field->type === SettingType::Image || $field->type === SettingType::Color) {
+                throw new LogicException(sprintf('Instance settings section "%s" is attached to another section (nowo_instance_settings.attached_sections), so it can only declare plain fields: "%s" is a %s field.', $section, $field->name, $field->secret ? 'secret' : $field->type->value));
+            }
+        }
     }
 
     /**
@@ -290,6 +343,17 @@ final class SettingsSectionRegistry
             SectionGroups::validate($section, $fields);
 
             $map[$name] = ['section' => $section, 'fields' => $fields];
+        }
+        foreach ($this->attachments as $host => $attached) {
+            if (!array_key_exists($host, $map)) {
+                throw new LogicException(sprintf('nowo_instance_settings.attached_sections: the host section "%s" is not a registered instance settings section.', $host));
+            }
+            foreach ($attached as $name) {
+                if (!array_key_exists($name, $map)) {
+                    throw new LogicException(sprintf('nowo_instance_settings.attached_sections: the section "%s" attached to "%s" is not a registered instance settings section.', $name, $host));
+                }
+                self::assertAttachable($name, $map[$name]['fields']);
+            }
         }
 
         // @igor-ignore - Immutable section definitions resolved once per worker from stateless tagged services; no request data.

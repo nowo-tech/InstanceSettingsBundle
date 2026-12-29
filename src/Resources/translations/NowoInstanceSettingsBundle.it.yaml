@@ -210,3 +210,5 @@ test:
   hint:
     exception: 'La prova non è stata completata. I dettagli sono nel log del server.'
     redacted: 'I dettagli sono stati nascosti perché corrispondevano a un segreto salvato.'
+env_lock:
+  help: "Impostato da %source% nell’ambiente del server: modificalo lì. Non può essere modificato qui."

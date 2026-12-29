@@ -210,3 +210,5 @@ test:
   hint:
     exception: 'De test kon niet worden voltooid. De details staan in het serverlogboek.'
     redacted: 'Details zijn verborgen omdat ze overeenkwamen met een opgeslagen geheim.'
+env_lock:
+  help: "Ingesteld door %source% in de serveromgeving: wijzig het daar. Het kan hier niet worden bewerkt."

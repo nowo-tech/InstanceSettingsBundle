@@ -98,6 +98,20 @@ final class Configuration implements ConfigurationInterface
                         ->end()
                     ->end()
                 ->end()
+                ->arrayNode('attached_sections')
+                    ->info('1.28: host section => sections whose fields render and save inside the host section\'s page (e.g. slack: [slack_import]). Each attached field keeps its own key (slack_import.app_mode), area check (security.area_roles.<section>), section lock, audit line, event and validation; an attached section has plain fields only, is left out of the tab bar and keeps its own URL and API. A self-attach, a cycle or a section attached to two hosts fails here; a name that is not a registered section fails when the section definitions load.')
+                    ->useAttributeAsKey('host')
+                    ->normalizeKeys(false)
+                    ->arrayPrototype()
+                        ->scalarPrototype()->end()
+                    ->end()
+                    ->validate()
+                        ->ifTrue(static fn (array $v): bool => self::attachmentError($v) !== null)
+                        ->then(static function (array $v): never {
+                            throw new InvalidConfigurationException((string) self::attachmentError($v));
+                        })
+                    ->end()
+                ->end()
                 ->arrayNode('web_ui')
                     ->info('Admin UI (REQ-UI-001 / REQ-UI-003): one UiKit settings page per section + the import / export page.')
                     ->addDefaultsIfNotSet()
@@ -704,6 +718,39 @@ final class Configuration implements ConfigurationInterface
             ->end();
 
         return $node;
+    }
+
+    /**
+     * 1.28: the first problem of `attached_sections` (host => attached names), or null: an invalid name, a self-attach,
+     * a section attached to two hosts (or twice), or a cycle (an attached section that is itself a host: attachments are
+     * one level deep, so every cycle is refused).
+     *
+     * @param array<array-key, mixed> $attachments
+     */
+    public static function attachmentError(array $attachments): ?string
+    {
+        $hostOf = [];
+        foreach ($attachments as $host => $attached) {
+            if (!is_string($host) || self::invalidSectionNames([$host]) !== [] || !is_array($attached) || self::invalidSectionNames($attached) !== []) {
+                return sprintf('Invalid nowo_instance_settings.attached_sections entry "%s": expected lower snake case section names (host: [attached, ...]).', is_string($host) ? $host : get_debug_type($host));
+            }
+            foreach ($attached as $name) {
+                if ($name === $host) {
+                    return sprintf('nowo_instance_settings.attached_sections: the section "%s" cannot be attached to itself.', $host);
+                }
+                if (array_key_exists($name, $hostOf)) {
+                    return sprintf('nowo_instance_settings.attached_sections: the section "%s" is attached twice (to "%s" and to "%s"); a section has one host.', $name, $hostOf[$name], $host);
+                }
+                $hostOf[$name] = $host;
+            }
+        }
+        foreach (array_keys($hostOf) as $name) {
+            if (array_key_exists($name, $attachments)) {
+                return sprintf('nowo_instance_settings.attached_sections: the section "%s" is attached to "%s" and has attached sections itself; attachments are one level deep (no chain, no cycle).', $name, $hostOf[$name]);
+            }
+        }
+
+        return null;
     }
 
     /**

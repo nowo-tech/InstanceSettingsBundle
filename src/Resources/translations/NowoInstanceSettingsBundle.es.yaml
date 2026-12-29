@@ -210,3 +210,5 @@ test:
   hint:
     exception: 'La prueba no ha podido completarse. Los detalles están en el registro del servidor.'
     redacted: 'Los detalles se han ocultado porque coincidían con un secreto guardado.'
+env_lock:
+  help: "Lo define %source% en el entorno del servidor: cámbialo allí. No se puede editar aquí."

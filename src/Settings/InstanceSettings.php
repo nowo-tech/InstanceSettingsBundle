@@ -13,6 +13,7 @@ use Nowo\InstanceSettingsBundle\Event\AfterCommitEventDispatcher;
 use Nowo\InstanceSettingsBundle\Event\SettingsChangedEvent;
 use Nowo\InstanceSettingsBundle\Event\SettingsChanges;
 use Nowo\InstanceSettingsBundle\EventListener\WorkerBoundaryResetListener;
+use Nowo\InstanceSettingsBundle\Exception\InvalidSectionValuesException;
 use Nowo\InstanceSettingsBundle\Exception\InvalidSettingValueException;
 use Nowo\InstanceSettingsBundle\Exception\SettingsConflictException;
 use Nowo\InstanceSettingsBundle\Exception\UnknownSettingException;
@@ -33,6 +34,7 @@ use Nowo\InstanceSettingsBundle\Repository\SettingsSnapshotReaderInterface;
 use Nowo\InstanceSettingsBundle\Repository\SettingValueRepositoryInterface;
 use Nowo\InstanceSettingsBundle\Repository\StoredSecretStateInterface;
 use Nowo\InstanceSettingsBundle\Runtime\RuntimeSettingAdminGuard;
+use Nowo\InstanceSettingsBundle\Section\EnvLocks;
 use Nowo\InstanceSettingsBundle\Section\ImageSpec;
 use Nowo\InstanceSettingsBundle\Section\SettingField;
 use Nowo\InstanceSettingsBundle\Section\SettingsSectionRegistry;
@@ -77,8 +79,14 @@ use const JSON_PRESERVE_ZERO_FRACTION;
  * Its rows are plain data ({@see CachedSettingRow}, the secret column as stored); a secret is decrypted on every
  * {@see getSecret()} call and never memoized.
  */
-final class InstanceSettings implements InstanceSettingsInterface, SnapshotSettingsWriterInterface, ResetInterface
+final class InstanceSettings implements InstanceSettingsInterface, SnapshotSettingsWriterInterface, MultiSectionSettingsWriterInterface, ResetInterface
 {
+    /**
+     * 1.28: the message of a save that changes an env-locked field (`%s` = the source name, never a value). English, like
+     * the other store messages; the settings form never sends a locked field (its row is disabled).
+     */
+    public const LOCKED_MESSAGE = 'This setting is set by %s in the server environment and cannot be changed here.';
+
     /** @var array<string, array<string, CachedSettingRow|SettingValue>>|null section => field => row */
     private ?array $rows = null;
 
@@ -273,10 +281,11 @@ final class InstanceSettings implements InstanceSettingsInterface, SnapshotSetti
      */
     public function getSection(string $section): array
     {
+        $locked = $this->lockedValues($section);
         $values = [];
         foreach ($this->registry->fields($section) as $name => $field) {
             if (!$field->secret && $field->type !== SettingType::Image) {
-                $values[$name] = $this->effective($section, $name, $field);
+                $values[$name] = array_key_exists($name, $locked) ? $locked[$name] : $this->effectiveFrom($field, $this->rows()[$section][$name] ?? null);
             }
         }
 
@@ -326,19 +335,100 @@ final class InstanceSettings implements InstanceSettingsInterface, SnapshotSetti
      */
     private function write(string $section, array $values, string $origin, ?SectionSnapshot $base): array
     {
+        [$fields, $values, $normalized, $imageValues, $required, $expiryInput] = $this->prepare($section, $values);
+        $store                                                                 = $imageValues === [] ? null : $this->fileStore;
+
+        try {
+            // @igor-ignore - The closure runs synchronously inside the unit of work and is not stored by the repository.
+            $written = FileStoreTransaction::run($this->repository, $store, fn (): ?array => $this->writeLocked($section, $fields, $values, $normalized, $imageValues, $required, $expiryInput, $base));
+        } finally {
+            // The memo may hold rows changed in memory by the unit (written or rolled back): read again next time.
+            $this->reset();
+        }
+
+        return $this->announce($section, $origin, $written);
+    }
+
+    /**
+     * 1.28 ({@see MultiSectionSettingsWriterInterface}): every section is prepared (validated) first; any refusal throws
+     * {@see InvalidSectionValuesException} with all of them. Then one unit of work takes the write locks of all the
+     * sections in the lock order (ascending names, insert-first sentinel rows: no locking read comes before them) and
+     * writes each section under its lock, in the order given; an error in any section rolls the whole unit back. The
+     * audit lines and events follow the commit, one per section; the process snapshot is invalidated by the writes
+     * themselves (the generation token, deleted after the commit) and the memo is cleared.
+     */
+    public function saveAll(array $saves, string $origin = SettingsChangedEvent::ORIGIN_FORM): array
+    {
+        $prepared = [];
+        $refused  = [];
+        $images   = false;
+        foreach ($saves as $save) {
+            if (array_key_exists($save->section, $prepared)) {
+                throw new LogicException(sprintf('Instance settings section "%s" is listed twice in one save.', $save->section));
+            }
+
+            try {
+                $prepared[$save->section] = $this->prepare($save->section, $save->values);
+                $images                   = $images || $prepared[$save->section][3] !== [];
+            } catch (InvalidSettingValueException $e) {
+                $refused[] = $e;
+            }
+        }
+        if ($refused !== []) {
+            throw new InvalidSectionValuesException($refused);
+        }
+
+        try {
+            // @igor-ignore - The closure runs synchronously inside the unit of work and is not stored by the repository.
+            $written = FileStoreTransaction::run($this->repository, $images ? $this->fileStore : null, function () use ($saves, $prepared): array {
+                SectionLock::lockAll($this->repository, array_keys($prepared));
+                $written = [];
+                foreach ($saves as $save) {
+                    [$fields, $values, $normalized, $imageValues, $required, $expiryInput] = $prepared[$save->section];
+                    $written[$save->section]                                               = $this->writeLocked($save->section, $fields, $values, $normalized, $imageValues, $required, $expiryInput, $save->base);
+                }
+
+                return $written;
+            });
+        } finally {
+            $this->reset();
+        }
+
+        $saved = [];
+        foreach ($written as $section => $result) {
+            $saved[$section] = $this->announce($section, $origin, $result);
+        }
+
+        return $saved;
+    }
+
+    /**
+     * Pass 1 of a save, outside any lock: the companion expiry dates taken out (1.17), the env-locked fields checked
+     * (1.28), the section's save filter (1.5), every value normalized (images re-encoded) and the runtime-setting
+     * validators (1.20). `required` is decided in pass 2, under the lock, against the stored values.
+     *
+     * @param array<array-key, mixed> $values
+     *
+     * @throws InvalidSettingValueException
+     *
+     * @return array{0: array<string, SettingField>, 1: array<array-key, mixed>, 2: array<string, bool|float|int|string|null>, 3: array<string, ProcessedImage|string|null>, 4: array<string, mixed>, 5: array<string, DateTimeImmutable|null>}
+     */
+    private function prepare(string $section, array $values): array
+    {
         $fields = $this->registry->fields($section);
         // 1.17: the companion expiry dates (`<field>:expires_on`) of expiring secrets, taken out before anything else.
         [$values, $expiryInput, $expiryViolations] = $this->extractExpiryDates($section, $values);
-        $definition                                = $this->registry->get($section);
+        // 1.28: a value for an env-locked field is dropped when it is the locked value, refused otherwise.
+        [$values, $lockViolations] = $this->withoutLockedValues($section, $fields, $values);
+        $definition                = $this->registry->get($section);
         if ($definition instanceof SettingsSectionSaveFilterInterface) {
             // 1.5: the section may rewrite its values (lower-case colours, drop a value equal to its runtime default).
             $values = $definition->filterValues($values, $this->getSection($section));
         }
         $normalized  = [];
         $imageValues = [];
-        $violations  = $expiryViolations;
+        $violations  = $expiryViolations + $lockViolations;
         $required    = [];
-        // Pass 1: normalize every value; `required` is decided in pass 2, under the lock, against the stored values.
         foreach ($values as $name => $value) {
             $field = $this->registry->field($section, (string) $name);
             if ($field->type === SettingType::Image) {
@@ -374,15 +464,18 @@ final class InstanceSettings implements InstanceSettingsInterface, SnapshotSetti
             throw new InvalidSettingValueException($section, $violations);
         }
 
-        $store = $imageValues === [] ? null : $this->fileStore;
+        return [$fields, $values, $normalized, $imageValues, $required, $expiryInput];
+    }
 
-        try {
-            // @igor-ignore - The closure runs synchronously inside the unit of work and is not stored by the repository.
-            $written = FileStoreTransaction::run($this->repository, $store, fn (): ?array => $this->writeLocked($section, $fields, $values, $normalized, $imageValues, $required, $expiryInput, $base));
-        } finally {
-            // The memo may hold rows changed in memory by the unit (written or rolled back): read again next time.
-            $this->reset();
-        }
+    /**
+     * After the commit of a save: the audit line (after the outermost commit, 1.19) and the event of a section.
+     *
+     * @param array{0: list<string>, 1: list<string>, 2: array<string, array{old: string|null, new: string|null}>, 3: array<string, ProcessedImage|null>, 4: array<string, DateTimeImmutable|null>, 5: array<string, array<string, bool|float|int|string|null>|true>}|null $written
+     *
+     * @return list<string>
+     */
+    private function announce(string $section, string $origin, ?array $written): array
+    {
         if ($written === null) {
             return [];
         }
@@ -409,6 +502,63 @@ final class InstanceSettings implements InstanceSettingsInterface, SnapshotSetti
         }
 
         return $saved;
+    }
+
+    /**
+     * 1.28: the submitted values without the env-locked fields ({@see EnvLocks}): a value equal to the locked value (once
+     * normalized) is dropped, so a form or an API client that sends the field back unchanged still saves; any other
+     * value is refused with a message naming the source (never a value). The stored row is never touched.
+     *
+     * @param array<string, SettingField> $fields
+     * @param array<array-key, mixed> $values
+     *
+     * @return array{0: array<array-key, mixed>, 1: array<string, list<string>>}
+     */
+    private function withoutLockedValues(string $section, array $fields, array $values): array
+    {
+        $violations = [];
+        foreach ($this->lockedValues($section) as $name => $locked) {
+            if (!array_key_exists($name, $values)) {
+                continue;
+            }
+            [$clean] = $this->normalizer->normalize($fields[$name], $values[$name], false);
+            unset($values[$name]);
+            if ($clean !== $locked) {
+                $violations[$name] = [sprintf(self::LOCKED_MESSAGE, $this->lockSource($section, $name))];
+            }
+        }
+
+        return [$values, $violations];
+    }
+
+    /**
+     * 1.28: the effective value of every env-locked field of `$section` ({@see EnvLocks}), normalized like a saved value.
+     * A locked value the field refuses is a configuration error of the source: {@see LogicException} naming the key and
+     * the source, never the value.
+     *
+     * @return array<string, bool|float|int|string>
+     */
+    private function lockedValues(string $section): array
+    {
+        $fields = $this->registry->fields($section);
+        $values = [];
+        foreach (EnvLocks::of($this->registry->get($section), $fields) as $name => $lock) {
+            [$clean, $messages] = $this->normalizer->normalize($fields[$name], $lock->value(), false);
+            if ($clean === null || $messages !== []) {
+                throw new LogicException(sprintf('Instance setting "%s.%s" is locked by %s, whose value is not valid for the field.', $section, $name, (string) $lock->lockedBy));
+            }
+            $values[$name] = $clean;
+        }
+
+        return $values;
+    }
+
+    /**
+     * The source name of an env-locked field (1.28).
+     */
+    private function lockSource(string $section, string $name): string
+    {
+        return (string) EnvLocks::of($this->registry->get($section), $this->registry->fields($section))[$name]->lockedBy;
     }
 
     /**
@@ -1002,8 +1152,18 @@ final class InstanceSettings implements InstanceSettingsInterface, SnapshotSetti
         return implode('; ', $parts);
     }
 
+    /**
+     * The effective value of a field: 1.28 the locked value of an env-locked field, else the stored value or the default.
+     */
     private function effective(string $section, string $name, SettingField $field): bool|float|int|string|null
     {
+        if ($field->type !== SettingType::Image) {
+            $locked = $this->lockedValues($section);
+            if (array_key_exists($name, $locked)) {
+                return $locked[$name];
+            }
+        }
+
         return $this->effectiveFrom($field, $this->rows()[$section][$name] ?? null);
     }
 

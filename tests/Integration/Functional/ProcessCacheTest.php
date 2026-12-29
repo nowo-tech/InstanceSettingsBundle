@@ -31,6 +31,7 @@ use Nowo\InstanceSettingsBundle\Seed\FallbackSeeder;
 use Nowo\InstanceSettingsBundle\Seed\SeedFileSeeder;
 use Nowo\InstanceSettingsBundle\Seed\SeedReport;
 use Nowo\InstanceSettingsBundle\Settings\InstanceSettings;
+use Nowo\InstanceSettingsBundle\Settings\SectionSave;
 use Nowo\InstanceSettingsBundle\Tests\Fixtures\SeedFixtureSection;
 use Nowo\InstanceSettingsBundle\Tests\Fixtures\SettingsReadProbeController;
 use Nowo\InstanceSettingsBundle\Tests\Integration\Kernel\InstanceSettingsTestKernel;
@@ -162,6 +163,25 @@ final class ProcessCacheTest extends TestCase
 
         $this->message($a, fn (): array => $this->settings($a)->save('mailer', ['dsn' => self::SECRET]));
         self::assertSame(self::SECRET, $this->probe($b, null, 'mailer.dsn'), 'a secret written by A, decrypted by B');
+    }
+
+    public function testAMultiSectionSaveIsSeenForEverySectionByAnotherProcess(): void
+    {
+        // 1.28: one unit writes two sections; the generation token is deleted once, after the commit, for both.
+        $a = $this->kernel();
+        $b = $this->kernel(createSchema: false);
+        $this->seed($a);
+        self::assertSame('Acme', $this->probe($b, 'general.site_name'));
+        self::assertSame('Mailer', $this->probe($b, 'mailer.from_name'));
+
+        $this->message($a, fn (): array => $this->settings($a)->saveAll([
+            new SectionSave('general', ['site_name' => 'Both A']),
+            new SectionSave('mailer', ['from_name' => 'Both B']),
+        ]));
+
+        self::assertSame('Both A', $this->probe($b, 'general.site_name'));
+        self::assertSame('Both B', $this->probe($b, 'mailer.from_name'));
+        self::assertSame('Both B', $this->probe($a, 'mailer.from_name'), 'the writer\'s own snapshot too');
     }
 
     public function testARawSqlChangeIsBoundedByMaxAgeOrSeenAfterTheCommand(): void

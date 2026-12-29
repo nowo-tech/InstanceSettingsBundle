@@ -210,3 +210,5 @@ test:
   hint:
     exception: 'Le test n''a pas pu aboutir. Les détails sont dans le journal du serveur.'
     redacted: 'Les détails ont été masqués car ils correspondaient à un secret enregistré.'
+env_lock:
+  help: "Défini par %source% dans l’environnement du serveur : modifiez-le à cet endroit. Il ne peut pas être modifié ici."

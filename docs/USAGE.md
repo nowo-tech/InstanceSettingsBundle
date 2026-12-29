@@ -43,6 +43,8 @@
   - [Access](#access)
   - [Forms (FormKit)](#forms-formkit)
   - [Embedding sections in a host page](#embedding-sections-in-a-host-page)
+  - [Attached sections (1.28)](#attached-sections-128)
+  - [Env-locked fields (1.28)](#env-locked-fields-128)
   - [Overriding templates (REQ-TWIG-001)](#overriding-templates-req-twig-001)
 - [Translations](#translations)
 - [Doctrine schema and migrations](#doctrine-schema-and-migrations)
@@ -1580,6 +1582,100 @@ GET and POST.
   denial would render an empty fragment). `handle()` refuses a GET sub-request of a POST with a `LogicException`.
   In production (`kernel.debug` false) that refusal is not shown: the fragment renders empty and the `LogicException`
   is logged, so check the logs when an embedded form "does nothing" on submit.
+
+### Attached sections (1.28)
+
+A section can show and save the fields of other sections inside its page. Reference case: SlackKit owns the `slack`
+section, and Beacon needs its own key `slack_import.app_mode` (internal or distributed app) on that same Slack page,
+without overriding SlackKit's section.
+
+```php
+// Beacon: src/Settings/SlackImportSettingsSection.php
+final class SlackImportSettingsSection extends AbstractSettingsSection implements SettingsSectionEnvLocksInterface
+{
+    public function __construct(
+        #[Autowire('%env(default::SLACK_APP_MODE)%')] private readonly ?string $envAppMode = null,
+    ) {
+    }
+
+    public function getName(): string
+    {
+        return 'slack_import';
+    }
+
+    public function getFields(): iterable
+    {
+        yield SettingField::choice('app_mode', [
+            'settings.slack_import.internal'    => 'internal',
+            'settings.slack_import.distributed' => 'distributed',
+        ], 'internal', 'settings.slack_import.app_mode', required: true);
+    }
+
+    // Optional (env-lock, below): SLACK_APP_MODE set = read-only in the form, its value wins.
+    public function getEnvLocks(): iterable
+    {
+        yield SettingFallback::locked('app_mode', $this->envAppMode, 'SLACK_APP_MODE');
+    }
+}
+```
+
+```yaml
+# config/packages/nowo_instance_settings.yaml
+nowo_instance_settings:
+    attached_sections:
+        slack: [slack_import]
+    security:
+        area_roles:
+            slack: [ROLE_ADMIN]
+            slack_import: [ROLE_SUPER_ADMIN]   # optional: its own area
+```
+
+```php
+$mode = $settings->getString('slack_import.app_mode'); // its own key, no prefix
+```
+
+What the Slack page does:
+
+- Renders the `slack_import` fields as a fieldset of the same form (its label, intro and own translation domain), after
+  SlackKit's fields. The form has **one** CSRF token; the fieldset carries its own snapshot token (1.19).
+- Saves `slack` and `slack_import` **together** (`MultiSectionSettingsWriterInterface::saveAll()`): both are validated
+  first, then written in one unit of work under both section locks, taken in the lock order. A refused value or a
+  conflict in either section saves nothing and shows the error in that section's rows (422 / 409).
+- Each section gets its own `Instance settings saved.` line and its own `SettingsChangedEvent`.
+- A user who may open `slack` but not `slack_import` sees the page without the fieldset; a POST that carries it anyway
+  is refused (extra field, 422, nothing saved).
+- `slack_import` has no tab. `/sections/slack_import`, exports and the API keep using its own name and area.
+- A request without the fieldset (a page rendered before the attachment existed) leaves `slack_import` as stored.
+
+Rules: one host per attached section and one level deep (checked when the container compiles); the attached section
+declares plain fields only (no secret, image or colour field: they need endpoints and scripts of their own section). A
+host bundle can prepend `attached_sections` from its extension; prepended maps merge by host.
+
+### Env-locked fields (1.28)
+
+REQ-RUNTIME-004 lets a DB-capable setting come from `.env` instead. To show this in the form, the section implements
+`SettingsSectionEnvLocksInterface` and yields a **locked** fallback for the field, with its configured value:
+
+```php
+public function getEnvLocks(): iterable
+{
+    yield SettingFallback::locked('app_mode', $this->envAppMode, 'SLACK_APP_MODE');
+}
+```
+
+- **Value set** (not null, not `''`): `get('slack_import.app_mode')` and `getSection()` return it; the form shows the row
+  disabled, with "Set by SLACK_APP_MODE in the server environment: change it there." (translated; the source name only).
+  The browser does not submit a disabled row, and the form ignores a value posted for it. `save()` drops a value equal to
+  the locked one and refuses any other value (`InstanceSettings::LOCKED_MESSAGE`). The stored row is never touched.
+- **Value empty**: no lock. The stored value (else the default) applies and the row is editable.
+- Only plain, non-image fields can be locked. Secrets are never locked: third-party credentials stay encrypted in the
+  database. A locked value that the field refuses (for example an unknown choice) is a `LogicException` naming the key
+  and the source, never the value.
+- `getEnvLocks()` is called on every read of the section and nothing is cached, so the lock follows the configuration
+  in FrankenPHP worker mode too: return configured values only (no I/O, never the settings store).
+- To move a setting from `.env` to the database, also yield the entry from `getFallbacks()`
+  (`SectionFallbackProviderInterface`): `nowo:instance-settings:seed-from-fallbacks` then copies it into the store; unset
+  the variable afterwards.
 
 ### Overriding templates (REQ-TWIG-001)
 
