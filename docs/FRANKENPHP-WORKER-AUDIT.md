@@ -18,6 +18,7 @@
 - [Summary](#summary)
 - [Services reviewed](#services-reviewed)
 - [Findings](#findings)
+- [Justified findings](#justified-findings)
 - [Usage recommendations in worker mode](#usage-recommendations-in-worker-mode)
 - [Re-audit triggers](#re-audit-triggers)
 
@@ -36,7 +37,7 @@ A bundle safe under **B** is safe under **A**, classic mode and PHP-FPM.
 | Area | Status | Notes |
 |------|--------|-------|
 | Mutable state in shared services | ✅ | `InstanceSettings` rows memo, bound to the main request (`WeakReference`), cleared at every request / Messenger / console boundary by `WorkerBoundaryResetListener` (1.13.1), by `kernel.reset` and after saves; `SettingsSectionRegistry` section map (immutable definitions); route loader load-once flag (cache warm-up) |
-| Static properties / `static` locals | ✅ | None |
+| Static properties / `static` locals | ✅ (justified) | One: the `WeakMap` of `StoredSettingRow`, whose entries end with their row (see [Justified findings](#justified-findings)) |
 | `ResetInterface` / `kernel.reset` | ✅ | `InstanceSettings::reset()` (tag `kernel.reset`) — also correct without it (scenario B) |
 | Request / user captured in services | ✅ | `AccessGuard` reads `RequestStack::getMainRequest()` and the token per call and trusts the token only with a firewall context; the memo keeps only a weak reference to the request |
 | Superglobals, `putenv`, `ini_set`, `setlocale`, timezone | ✅ | None |
@@ -69,6 +70,18 @@ request because no value is cached across requests by default. 1.27 adds the opt
 decrypted secret (ciphertext only) and its cross-worker invalidation is the shared generation token, deleted after every
 commit of the bundle's write paths; changes that bypass the bundle are bounded by `max_age` or the
 `nowo:instance-settings:cache:invalidate` command ([HIGH-LOAD](HIGH-LOAD.md#process-cache-127)).
+
+## Justified findings
+
+Inline `@phpstan-ignore` comments for a rule of `nowo-tech/phpstan-frankenphp` (REQ-CS-006 rule 4). This is the complete
+list; `phpstan.neon.dist` ignores nothing.
+
+| Place | Identifier | Why the rule cannot be met |
+|-------|------------|----------------------------|
+| `src/Repository/StoredSettingRow.php`, property `$secrets` | `frankenphp.worker.noMutableStaticProperty` | The decrypted secret must stay out of the object's own properties, so that `var_dump()`, `var_export()`, an array cast or a serializer never show it. It needs a table outside the object, and a value object has no service to hold one. The table is a `WeakMap`: an entry ends with its row, so nothing stays for the next request |
+| `src/Repository/StoredSettingRow.php`, method `secrets()` | `frankenphp.worker.noMutableStaticProperty` | The same table: it is created here on first use, because a property default cannot be an object |
+| `tests/Integration/Functional/ProcessCacheProcessTest.php` | `frankenphp.classic.noUnlimitedIoTimeout` | The test needs a real second PHP process, and `proc_open()` has no timeout argument. Each answer to a command has a 60 s limit (`stream_select()`), after which the test ends the process. Test only |
+| `tests/Integration/Kernel/DoctrineMappingDeprecationTest.php` | `frankenphp.worker.noSetErrorExceptionHandler` | The test collects the deprecations raised while the kernel boots, which needs an error handler. It is restored in a `finally` block. Test only |
 
 ## Usage recommendations in worker mode
 
