@@ -19,7 +19,7 @@ test.describe('Provider-dependent fields', () => {
   test('switching provider hides fields without losing their values', async ({ page }) => {
     await page.goto('/admin/settings/sections/sms');
     const form = sectionForm(page);
-    await expect(page.getByTestId('instance-settings-section')).toHaveAttribute('data-controller', 'visible-when');
+    await expect(page.getByTestId('instance-settings-visible-when')).toHaveAttribute('data-controller', 'visible-when');
 
     // Twilio: account id visible, bridge URL hidden (hidden + inert + aria-hidden, input untouched).
     await form.getByLabel('Provider').selectOption('twilio');
