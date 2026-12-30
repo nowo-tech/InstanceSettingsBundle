@@ -50,6 +50,11 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Documentation
+
+- The attached sections example has the `security.area_roles._portability` entry that the build requires
+  ([USAGE.md](USAGE.md#attached-sections-128)).
+
 ## [1.28.0] - 2026-12-29
 
 ### Added
