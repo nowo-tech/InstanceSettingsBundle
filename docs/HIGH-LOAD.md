@@ -3,7 +3,7 @@
 The write-path table, the conflict codes and the host options of REQ-RUNTIME-003 are in [CONCURRENCY.md](CONCURRENCY.md);
 this page explains the mechanisms in detail.
 
-Since 1.19.0 (Beacon spec 239) the settings store is built for many concurrent requests on long-running workers:
+Since 1.19.0 (host application spec 239) the settings store is built for many concurrent requests on long-running workers:
 FrankenPHP worker mode with the kernel **not** reset between requests, RoadRunner, Messenger consumers.
 
 ## Table of contents
@@ -237,14 +237,14 @@ With `runtime_setting.enabled` (nowo-tech/runtime-setting-contract):
 ## Process cache (1.27)
 
 Without it every unit of work (request, Messenger message, command) runs one full read of `instance_setting_value`
-(about 1.4 ms on Beacon). With `process_cache.enabled: true` a long-lived process keeps the committed rows between
+(about 1.4 ms on the host application). With `process_cache.enabled: true` a long-lived process keeps the committed rows between
 units and checks one key of a shared PSR-6 pool instead:
 
 ```yaml
 framework:
     cache:
         pools:
-            cache.instance_settings: { adapter: cache.app, default_lifetime: 86400 }   # cache.app = Redis on Beacon
+            cache.instance_settings: { adapter: cache.app, default_lifetime: 86400 }   # cache.app = Redis on the host application
 
 nowo_instance_settings:
     process_cache: { enabled: true, pool: cache.instance_settings }

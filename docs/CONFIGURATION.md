@@ -232,7 +232,7 @@ Bundle pages add no CSS / JS of their own; host assets stack with `{{ parent() }
 ### Section icons and hidden sections (1.16)
 
 ```yaml
-# config/packages/nowo_instance_settings.yaml — Symfony Beacon: brand and appearance live in its own pages
+# config/packages/nowo_instance_settings.yaml — host application: brand and appearance live in its own pages
 nowo_instance_settings:
     web_ui:
         navigation_hidden: [brand, appearance]
@@ -457,7 +457,7 @@ nowo_instance_settings:
 
 ### Locked stored secrets: reveal in the input (1.17)
 
-Symfony Beacon request (owner-approved design: a stored secret is **locked**). With both options on, **every secret
+host application request (owner-approved design: a stored secret is **locked**). With both options on, **every secret
 row that holds a stored secret** — revealable or not (owner decision D-I3) — is locked for **every editor of the
 section** (owner decision), whether or not the editor may reveal it:
 
@@ -487,7 +487,7 @@ nowo_instance_settings:
   HTTP 422; audit L1): without JavaScript, with stale assets, with a host template lacking the lock script, or for a
   row that became locked after the page was rendered, nothing is dropped silently under "Settings saved.". The same
   holds for a locked row hidden by its `visible_when` switch, with `hidden_secrets: drop` or `keep_typed` (1.18.1,
-  Beacon report: it answered 302 and dropped the value); the `notice.hidden_secret_locked` notice above the form
+  The host application report: it answered 302 and dropped the value); the `notice.hidden_secret_locked` notice above the form
   names that hidden row and says to show it and tick Replace. A value sent together with the clear box deletes the secret, as everywhere.
 - **Replacing** needs an explicit action: tick **Replace the stored value** (`<field>:replace`, rendered under the row;
   `reveal.replace`). The input becomes an empty, editable password input with PasswordToggle's own eye; unticking locks
@@ -600,7 +600,7 @@ The default (`doctrine`) is unchanged.
 ```yaml
 # config/packages/nowo_instance_settings.yaml
 nowo_instance_settings:
-    brand: { enabled: true, defaults: { name: Beacon } }
+    brand: { enabled: true, defaults: { name: Example } }
     files:
         store: filesystem
         directory: '%kernel.project_dir%/config/instance-files'
@@ -842,8 +842,8 @@ schema: nowo-instance-settings-seed
 version: 1
 settings:
     brand:
-        name: Beacon
-        short_name: Beacon
+        name: Example
+        short_name: Example
         eyebrow: Uptime for teams
         wordmark: beacon
     appearance:
@@ -883,7 +883,7 @@ all-or-nothing, audits like the command and returns a `SeedReport` (`seeded`, `s
 use Nowo\InstanceSettingsBundle\Seed\SeedFileSeeder;
 
 $seeder->seedFile('/srv/app/config/instance-seed.yaml', sections: ['brand'], dryRun: false);
-$seeder->seed(['settings' => ['brand' => ['name' => 'Beacon']], 'files' => ['brand' => ['logo_light' => 'brand/logo.png']]], '/srv/app/config');
+$seeder->seed(['settings' => ['brand' => ['name' => 'Example']], 'files' => ['brand' => ['logo_light' => 'brand/logo.png']]], '/srv/app/config');
 // One image setting from a local file (absolute, or relative to seed.base_dir; must resolve inside it):
 $seeder->seedImage('brand.logo_light', '/srv/app/config/instance-files/brand/logo_light.png');
 ```
@@ -1057,7 +1057,7 @@ the host's own tester).
 
 ## Expiring secrets (1.17)
 
-Opt-in expiry dates for the secret fields that declare `SettingField::secret(..., expires: true)` (Beacon request,
+Opt-in expiry dates for the secret fields that declare `SettingField::secret(..., expires: true)` (host application request,
 owner decision D-20261114-09). With the default `enabled: false` nothing is mapped or registered and a section
 declaring `expires: true` fails closed when the definitions load. See [USAGE](USAGE.md#expiring-secrets-117).
 
