@@ -39,6 +39,7 @@ use Nowo\InstanceSettingsBundle\Tests\Fixtures\GeneralFixtureSection;
 use Nowo\InstanceSettingsBundle\Tests\Fixtures\MailerFixtureSection;
 use Nowo\InstanceSettingsBundle\Tests\Fixtures\RuntimeSettingProbeController;
 use Nowo\InstanceSettingsBundle\Tests\Integration\Kernel\InstanceSettingsTestKernel;
+use Nowo\InstanceSettingsBundle\Tests\Integration\Kernel\NoopServicesResetter;
 use Nowo\RuntimeSettingContract\Bridge\Symfony\DependencyInjection\RuntimeSettingsConfiguration;
 use Nowo\RuntimeSettingContract\Bridge\Symfony\NowoRuntimeSettingBundle;
 use Nowo\RuntimeSettingContract\Contract\Exception\InvalidRuntimeSettingValue;
@@ -119,7 +120,7 @@ abstract class RuntimeSettingScenarios extends TestCase
         $id     = spl_object_id($worker->getContainer());
         $clock  = $this->service($worker, 'nowo_runtime_setting.clock');
         self::assertInstanceOf(MockClock::class, $clock);
-        self::assertFalse($worker->getContainer()->has('services_resetter'));
+        self::assertInstanceOf(NoopServicesResetter::class, $worker->getContainer()->get('services_resetter'));
         self::assertInstanceOf(InstanceSettingsRuntimeSource::class, $this->service($admin, RuntimeValueSourceInterface::class));
         $updater = $this->updater($admin);
 

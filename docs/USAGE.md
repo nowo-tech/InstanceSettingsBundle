@@ -1628,11 +1628,15 @@ nowo_instance_settings:
         area_roles:
             slack: [ROLE_ADMIN]
             slack_import: [ROLE_SUPER_ADMIN]   # optional: its own area
+            _portability: [ROLE_SUPER_ADMIN]   # required as soon as area_roles names a section
 ```
 
 ```php
 $mode = $settings->getString('slack_import.app_mode'); // its own key, no prefix
 ```
+
+If `area_roles` restricts any section, it also needs a `_portability` entry (the import / export page), or the container
+build stops; `portability.web_ui: false` is the other way out. Keep your existing entry if you have one.
 
 What the Slack page does:
 
