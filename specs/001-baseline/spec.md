@@ -118,13 +118,61 @@ route exists; the `nowo_instance_settings` loader import mounts them under `web_
 
 ---
 
+### Feature requirement groups
+
+One line per requirement used by [`code-inventory.md`](code-inventory.md) whose full text is in a feature spec or in the product docs.
+
+- **FR-IMG-001** ([spec 004 FR-001](../004-image-fields/spec.md)): `SettingType::Image`, `SettingField::image()`, `ImageSpec`.
+- **FR-IMG-002** ([spec 004 FR-002](../004-image-fields/spec.md)): Content sniffing (magic bytes + `getimagesizefromstring()`), header limits before decoding (4096 × 4096 px, field limits, memory budget), GD re-encode, PNG variants.
+- **FR-IMG-003** ([spec 004 FR-003](../004-image-fields/spec.md)): `InstanceSettingsInterface::getFile()`, `instance_setting_file()`.
+- **FR-IMG-004** ([spec 004 FR-004](../004-image-fields/spec.md)): Database store behind `SettingFileStoreInterface`, content-addressed per field, orphan marking in the save transaction.
+- **FR-IMG-005** ([spec 004 FR-005](../004-image-fields/spec.md)): File route outside the admin prefix, only when an image field exists.
+- **FR-IMG-006** ([spec 004 FR-006](../004-image-fields/spec.md)): Uploads only through the section form (CSRF, area role).
+- **FR-IMG-007** ([spec 004 FR-007](../004-image-fields/spec.md)): Envelope v2 `files`, version 1 kept without image fields, full re-validation on import.
+- **FR-IMG-008** ([spec 004 FR-008](../004-image-fields/spec.md)): `purge-files` with retention and dry run.
+- **FR-IMG-009** ([spec 004 FR-009](../004-image-fields/spec.md)): Audit fields (log, event).
+- **FR-SEED-001** ([spec 002](../002-seed-from-fallbacks/spec.md)): `SettingFallback` (plain / secret, validated field name, value held outside its properties: masked `__debugInfo()` / `jsonSerialize()`, serialization refused) and the optional `SectionFallbackProviderInterface::getFallbacks()`.
+- **FR-SEED-002** ([spec 002](../002-seed-from-fallbacks/spec.md)): `FallbackSeeder::seed(?list $sections, bool $dryRun)`: only fields without a stored row.
+- **FR-SEED-003** ([spec 002](../002-seed-from-fallbacks/spec.md)): `SeedReport`: examined sections, seeded keys, skipped keys + reasons, seeded secret keys, dry-run flag.
+- **FR-SEED-004** ([spec 002](../002-seed-from-fallbacks/spec.md)): `nowo:instance-settings:seed-from-fallbacks` with `--section` (repeatable), `--dry-run`, `--strict`.
+- **FR-SEED-005** ([spec 002](../002-seed-from-fallbacks/spec.md)): `TransactionStateGuard`: before a non-dry-run write, a DBAL nesting level > 0 with a native PDO connection not in a transaction throws.
+- **FR-SEED-006** ([spec 002](../002-seed-from-fallbacks/spec.md)): `SettingsSectionNoticesInterface::getNotices(SectionActionContext)`.
+- **FR-VIS-001** ([spec 003](../003-provider-dependent-fields/spec.md)): `SettingField::$visibleWhen` (`{field: string, in: list<string>}|null`), constructor argument `visibleWhen` and `withVisibleWhen(string $field, iterable $in)`.
+- **FR-VIS-002** ([spec 003](../003-provider-dependent-fields/spec.md)): `SettingField::isVisibleFor(array $values)` and `SettingField::visibilityValue(mixed)`.
+- **FR-VIS-003** ([spec 003](../003-provider-dependent-fields/spec.md)): `SettingsSectionRegistry` validates every `visible_when` when the definitions load: controlling field exists in the section, is not secret, is not provider-dependent.
+- **FR-VIS-004** ([spec 003](../003-provider-dependent-fields/spec.md)): `SettingsSectionType` renders the option as `row_attr` with `Nowo\UiKitBundle\Form\VisibleWhen` (controlling input name `<form>[<field>]`), merged with a `row_attr` from `withFormOptions()`, for plain and secret fields.
+- **FR-VIS-005** ([spec 003](../003-provider-dependent-fields/spec.md)): `SettingsController` saves only the fields visible for the submitted values (a hidden field is never validated, written or deleted), except a hidden secret with `clear` checked, whose stored row is deleted (audit SK-L1: remove an inactive provider's leaked credential).
+- **FR-VIS-006** ([spec 003](../003-provider-dependent-fields/spec.md)): `SettingsPageFactory::hasVisibleWhenRows()`.
+- **FR-VIS-008** ([spec 003](../003-provider-dependent-fields/spec.md)): `InstanceSettings::save()` / `ValueNormalizer::normalize($field, $value, $enforceRequired)`: `required` is not enforced on a provider-dependent field hidden for the saved + effective values.
+- **FR-CHG-001** ([spec 006 FR-001](../006-change-set/spec.md)): `SettingsChangedEvent::$changes` (`array<string, array|true>`, default `[]`, trailing constructor argument): filled by every save.
+- **FR-CHG-002** ([spec 006 FR-002](../006-change-set/spec.md)): Entry shape (same rules as the common change set): plain `{from, to}`.
+- **FR-CHG-004** ([spec 006 FR-004](../006-change-set/spec.md)): Masked (`{changed: true}`) whenever the value could be a secret: the field definition is a secret, the stored row held a secret before the save (a field switched from secret to plain, an encrypted value), the field is a registered secret runtime setting (env-backed, `RuntimeSettingAdminGuard::isSecret()`), or the field is unknown.
+- **FR-CHG-006** ([spec 006 FR-006](../006-change-set/spec.md)): Worker mode (REQ-RUNTIME-003): `SettingsChanges` is static with no properties.
+- **FR-RS-001** (1.20, [USAGE](../../docs/USAGE.md#runtime-settings-120)): the runtime-setting source reads the stored value of a setting.
+- **FR-RS-002** (1.20): the runtime-setting writer stores a value and keeps the previous one.
+- **FR-RS-003** (1.20, [HIGH-LOAD](../../docs/HIGH-LOAD.md#runtime-settings-120)): runtime-setting tables and section version tokens.
+- **FR-RS-004** (1.20): the admin guard of runtime settings on the settings page.
+- **FR-RS-005** (1.20): the compiler pass that binds the runtime-setting ports.
+
+### Process cache (1.27, opt-in `process_cache.enabled`)
+
+- **FR-CACHE-001**: a long-lived process keeps one snapshot of the committed rows as plain data (`SettingsProcessCache`, `SettingsSnapshot`, `CachedSettingRow`), re-validated per unit of work; a repository without `SettingsSnapshotReaderInterface` keeps the per-unit read.
+- **FR-CACHE-002**: a shared generation token in a PSR-6 pool is deleted after every committed write; `InstanceSettingsCacheInvalidatorInterface`, `nowo:instance-settings:cache:invalidate` and the SiteBackup restore events delete it for changes the bundle cannot see.
+- **FR-CACHE-003**: the snapshot holds secrets as stored (ciphertext); `StoredSecretDecoder` decrypts on each read and follows DoctrineEncrypt's `on_decrypt_failure`.
+- **FR-CACHE-004**: `ProcessCachePoolPass` checks that the pool exists and warns about APCu or array based pools.
+
+### Attached sections and env-locked fields (1.28)
+
+- **FR-ATTACH-001**: `attached_sections` renders and saves another section inside its host section's page, all in one unit of work (`MultiSectionSettingsWriterInterface::saveAll()`, `SectionSave`, `InvalidSectionValuesException`), each section keeping its own access check, lock, validation and audit.
+- **FR-ENVLOCK-001**: `SettingsSectionEnvLocksInterface::getEnvLocks()` locks a plain field while its environment source is set: that value is read, the form row is read-only and a different value is refused.
+
 ## Success Criteria
 
 - **SC-001**: PHPUnit green on PHP 8.2–8.5 × Symfony 7.4 / 8.1 with 100% statement and element coverage of `src/` (`composer test-coverage-100`).
 - **SC-002**: PHPStan level 8 with FrankenPHP rulesets, `ignoreErrors: []`, 0 errors; Igor 0 KO.
 - **SC-003**: `AdminUiTest` proves US-3…US-7 in a real kernel (SecurityBundle, Doctrine on SQLite, DoctrineEncrypt Halite); `RoutesOptInTest` proves US-8; `InvalidConfigurationTest` the fail-closed checks; `PageContractTest` the UiKit page contract.
 - **SC-004**: Demo Playwright e2e green (`make test-e2e`).
-- **SC-005**: Code inventory maps **205/205** files under `src/`.
+- **SC-005**: Code inventory maps **242/242** files under `src/`.
 
 ---
 

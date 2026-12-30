@@ -2,17 +2,17 @@
 
 **Baseline spec**: [`spec.md`](spec.md)  
 **Package**: `nowo-tech/instance-settings-bundle`  
-**Last audited**: 2026-11-29
+**Last audited**: 2026-12-30 (1.28.0)
 
-Scope: every file under `src/`. Audit command: `git ls-files src | wc -l` → **225**.
+Scope: every file under `src/`. Audit command: `git ls-files src | wc -l` → **242**.
 
 ## Bundle and dependency injection
 
 | Source file | Spec section | Requirement IDs |
 | --- | --- | --- |
 | `src/NowoInstanceSettingsBundle.php` | Bundle and dependency injection | FR-BUNDLE-001 |
-| `src/DependencyInjection/Configuration.php` | Bundle and dependency injection | FR-CFG-001 |
-| `src/DependencyInjection/NowoInstanceSettingsExtension.php` | Bundle and dependency injection | FR-CFG-002, FR-CFG-003, FR-CFG-004 |
+| `src/DependencyInjection/Configuration.php` | Bundle and dependency injection | FR-CFG-001, FR-IMG-005, FR-IMG-007, FR-IMG-008 |
+| `src/DependencyInjection/NowoInstanceSettingsExtension.php` | Bundle and dependency injection | FR-CFG-002, FR-CFG-003, FR-CFG-004, FR-IMG-004, FR-IMG-005, FR-IMG-008 |
 | `src/DependencyInjection/Compiler/CsrfProtectionPass.php` | Bundle and dependency injection | FR-CFG-005 |
 | `src/DependencyInjection/Compiler/SecretEncryptionPass.php` | Bundle and dependency injection | FR-CFG-005 |
 | `src/DependencyInjection/Compiler/UnauthenticatedAccessPass.php` | Bundle and dependency injection | FR-CFG-005 |
@@ -28,37 +28,37 @@ Scope: every file under `src/`. Audit command: `git ls-files src | wc -l` → **
 | `src/Section/AbstractSettingsSection.php` | Sections | FR-SEC-003 |
 | `src/Section/SettingsSectionActionsInterface.php` | Sections | FR-SEC-003, FR-UI-004 |
 | `src/Section/SectionActionContext.php` | Sections | FR-SEC-003 |
-| `src/Section/SettingField.php` | Sections | FR-SEC-001 |
-| `src/Section/SettingType.php` | Sections | FR-SEC-001 |
-| `src/Section/SettingsSectionRegistry.php` | Sections | FR-SEC-002 |
+| `src/Section/SettingField.php` | Sections | FR-SEC-001, FR-VIS-001, FR-VIS-002, FR-IMG-001 |
+| `src/Section/SettingType.php` | Sections | FR-SEC-001, FR-IMG-001 |
+| `src/Section/SettingsSectionRegistry.php` | Sections | FR-SEC-002, FR-VIS-003, FR-IMG-002 |
 
 ## Store and persistence
 
 | Source file | Spec section | Requirement IDs |
 | --- | --- | --- |
-| `src/Settings/InstanceSettingsInterface.php` | Store and persistence | FR-STORE-001, FR-STORE-003 |
-| `src/Settings/InstanceSettings.php` | Store and persistence | FR-STORE-001, FR-STORE-002, FR-STORE-003 |
-| `src/Settings/ValueNormalizer.php` | Store and persistence | FR-STORE-004 |
-| `src/Event/SettingsChangedEvent.php` | Store and persistence | FR-STORE-003 |
+| `src/Settings/InstanceSettingsInterface.php` | Store and persistence | FR-STORE-001, FR-STORE-003, FR-IMG-003 |
+| `src/Settings/InstanceSettings.php` | Store and persistence | FR-STORE-001, FR-STORE-002, FR-STORE-003, FR-VIS-008, FR-IMG-003, FR-IMG-004, FR-IMG-009 |
+| `src/Settings/ValueNormalizer.php` | Store and persistence | FR-STORE-004, FR-VIS-008, FR-IMG-001 |
+| `src/Event/SettingsChangedEvent.php` | Store and persistence | FR-STORE-003, FR-IMG-009 |
 | `src/Exception/InvalidSettingValueException.php` | Store and persistence | FR-STORE-003 |
 | `src/Exception/UnknownSettingException.php` | Store and persistence | FR-SEC-002 |
 | `src/Entity/SettingValue.php` | Store and persistence | FR-ORM-001 |
 | `src/Repository/SettingValueRepositoryInterface.php` | Store and persistence | FR-ORM-001 |
 | `src/Repository/DoctrineSettingValueRepository.php` | Store and persistence | FR-ORM-001 |
 | `src/Doctrine/TablePrefixListener.php` | Store and persistence | FR-ORM-002 |
-| `src/Twig/InstanceSettingsTwigExtension.php` | Store and persistence | FR-TWIG-002 |
+| `src/Twig/InstanceSettingsTwigExtension.php` | Store and persistence | FR-TWIG-002, FR-IMG-003 |
 
 ## Admin UI
 
 | Source file | Spec section | Requirement IDs |
 | --- | --- | --- |
-| `src/Routing/InstanceSettingsRouteLoader.php` | Admin UI | FR-UI-001 |
-| `src/Routing/InstanceSettingsRoutes.php` | Admin UI | FR-UI-001, FR-SEC-003 |
-| `src/Controller/SettingsController.php` | Admin UI | FR-UI-002, FR-SEED-006 |
-| `src/Form/SettingsSectionType.php` | Admin UI | FR-UI-003 |
-| `src/Form/PortabilityExportType.php` | Admin UI | FR-UI-003 |
+| `src/Routing/InstanceSettingsRouteLoader.php` | Admin UI | FR-UI-001, FR-IMG-005 |
+| `src/Routing/InstanceSettingsRoutes.php` | Admin UI | FR-UI-001, FR-SEC-003, FR-IMG-005 |
+| `src/Controller/SettingsController.php` | Admin UI | FR-UI-002, FR-SEED-006, FR-VIS-005, FR-IMG-006, FR-IMG-007 |
+| `src/Form/SettingsSectionType.php` | Admin UI | FR-UI-003, FR-VIS-004, FR-IMG-006 |
+| `src/Form/PortabilityExportType.php` | Admin UI | FR-UI-003, FR-IMG-007 |
 | `src/Form/PortabilityImportType.php` | Admin UI | FR-UI-003 |
-| `src/Ui/SettingsPageFactory.php` | Admin UI | FR-UI-004, FR-SEED-006 |
+| `src/Ui/SettingsPageFactory.php` | Admin UI | FR-UI-004, FR-SEED-006, FR-VIS-006 |
 | `src/Ui/SettingsPages.php` | Admin UI | FR-UI-004 |
 | `src/Resources/views/settings/section.html.twig` | Admin UI | FR-UI-004, FR-SEED-006 |
 | `src/Resources/views/settings/portability.html.twig` | Admin UI | FR-UI-004 |
@@ -79,15 +79,15 @@ Scope: every file under `src/`. Audit command: `git ls-files src | wc -l` → **
 
 | Source file | Spec section | Requirement IDs |
 | --- | --- | --- |
-| `src/Portability/PortabilityEnvelope.php` | Portability | FR-PORT-001 |
+| `src/Portability/PortabilityEnvelope.php` | Portability | FR-PORT-001, FR-IMG-007 |
 | `src/Portability/PortabilityProviderInterface.php` | Portability | FR-PORT-003 |
-| `src/Portability/ConfigPortability.php` | Portability | FR-PORT-002, FR-PORT-003 |
+| `src/Portability/ConfigPortability.php` | Portability | FR-PORT-002, FR-PORT-003, FR-IMG-007 |
 | `src/Portability/ImportResult.php` | Portability | FR-PORT-003 |
 | `src/Portability/PortabilityException.php` | Portability | FR-PORT-005 |
 | `src/Portability/JsonUploadReader.php` | Portability | FR-PORT-005 |
 | `src/Secret/SecretSealerInterface.php` | Portability | FR-PORT-004 |
 | `src/Secret/DoctrineEncryptSecretSealer.php` | Portability | FR-PORT-004 |
-| `src/Command/ExportSettingsCommand.php` | Portability | FR-PORT-006 |
+| `src/Command/ExportSettingsCommand.php` | Portability | FR-PORT-006, FR-IMG-007 |
 | `src/Command/ImportSettingsCommand.php` | Portability | FR-PORT-006 |
 
 ## Seed from fallbacks (spec 002)
@@ -105,17 +105,7 @@ Scope: every file under `src/`. Audit command: `git ls-files src | wc -l` → **
 
 ## Provider-dependent fields (spec 003)
 
-Files changed by [003](../003-provider-dependent-fields/spec.md) (no new file; mapped above as well):
-
-| Source file | Spec section | Requirement IDs |
-| --- | --- | --- |
-| `src/Section/SettingField.php` | [003](../003-provider-dependent-fields/spec.md) | FR-VIS-001, FR-VIS-002 |
-| `src/Section/SettingsSectionRegistry.php` | [003](../003-provider-dependent-fields/spec.md) | FR-VIS-003 |
-| `src/Form/SettingsSectionType.php` | [003](../003-provider-dependent-fields/spec.md) | FR-VIS-004 |
-| `src/Controller/SettingsController.php` | [003](../003-provider-dependent-fields/spec.md) | FR-VIS-005 |
-| `src/Ui/SettingsPageFactory.php` | [003](../003-provider-dependent-fields/spec.md) | FR-VIS-006 |
-| `src/Settings/InstanceSettings.php` | [003](../003-provider-dependent-fields/spec.md) | FR-VIS-008 |
-| `src/Settings/ValueNormalizer.php` | [003](../003-provider-dependent-fields/spec.md) | FR-VIS-008 |
+The files changed by [003](../003-provider-dependent-fields/spec.md) carry its requirement IDs in their row above (one row per file).
 
 ## Image fields (spec 004, contract 220 S2)
 
@@ -123,45 +113,29 @@ New files of [004](../004-image-fields/spec.md):
 
 | Source file | Spec section | Requirement IDs |
 | --- | --- | --- |
-| `src/Section/ImageSpec.php` | [004](../004-image-fields/spec.md) | FR-001 |
-| `src/FileEntity/SettingFile.php` | [004](../004-image-fields/spec.md) | FR-004 |
-| `src/File/DoctrineSettingFileStore.php` | [004](../004-image-fields/spec.md) | FR-004, FR-008 |
-| `src/File/EncodedImage.php` | [004](../004-image-fields/spec.md) | FR-002 |
-| `src/File/GdSupport.php` | [004](../004-image-fields/spec.md) | FR-002 |
-| `src/File/ImageProcessor.php` | [004](../004-image-fields/spec.md) | FR-002 |
-| `src/File/ImageRefusedException.php` | [004](../004-image-fields/spec.md) | FR-002 |
-| `src/File/ImageUpload.php` | [004](../004-image-fields/spec.md) | FR-002, FR-006 |
-| `src/File/ProcessedImage.php` | [004](../004-image-fields/spec.md) | FR-002 |
-| `src/File/SettingFileController.php` | [004](../004-image-fields/spec.md) | FR-005 |
-| `src/File/SettingFileRecord.php` | [004](../004-image-fields/spec.md) | FR-004 |
-| `src/File/SettingFileStoreInterface.php` | [004](../004-image-fields/spec.md) | FR-004 |
-| `src/File/SettingFileUrls.php` | [004](../004-image-fields/spec.md) | FR-003, FR-005 |
-| `src/File/StoredSettingFile.php` | [004](../004-image-fields/spec.md) | FR-003 |
-| `src/Form/SettingImageType.php` | [004](../004-image-fields/spec.md) | FR-006 |
-| `src/Command/PurgeFilesCommand.php` | [004](../004-image-fields/spec.md) | FR-008 |
+| `src/Section/ImageSpec.php` | [004](../004-image-fields/spec.md) | FR-IMG-001 |
+| `src/FileEntity/SettingFile.php` | [004](../004-image-fields/spec.md) | FR-IMG-004 |
+| `src/File/DoctrineSettingFileStore.php` | [004](../004-image-fields/spec.md) | FR-IMG-004, FR-IMG-008 |
+| `src/File/EncodedImage.php` | [004](../004-image-fields/spec.md) | FR-IMG-002 |
+| `src/File/GdSupport.php` | [004](../004-image-fields/spec.md) | FR-IMG-002 |
+| `src/File/ImageProcessor.php` | [004](../004-image-fields/spec.md) | FR-IMG-002 |
+| `src/File/ImageRefusedException.php` | [004](../004-image-fields/spec.md) | FR-IMG-002 |
+| `src/File/ImageUpload.php` | [004](../004-image-fields/spec.md) | FR-IMG-002, FR-IMG-006 |
+| `src/File/ProcessedImage.php` | [004](../004-image-fields/spec.md) | FR-IMG-002 |
+| `src/File/SettingFileController.php` | [004](../004-image-fields/spec.md) | FR-IMG-005 |
+| `src/File/SettingFileRecord.php` | [004](../004-image-fields/spec.md) | FR-IMG-004 |
+| `src/File/SettingFileStoreInterface.php` | [004](../004-image-fields/spec.md) | FR-IMG-004 |
+| `src/File/SettingFileUrls.php` | [004](../004-image-fields/spec.md) | FR-IMG-003, FR-IMG-005 |
+| `src/File/StoredSettingFile.php` | [004](../004-image-fields/spec.md) | FR-IMG-003 |
+| `src/Form/SettingImageType.php` | [004](../004-image-fields/spec.md) | FR-IMG-006 |
+| `src/Command/PurgeFilesCommand.php` | [004](../004-image-fields/spec.md) | FR-IMG-008 |
 
-Files changed by [004](../004-image-fields/spec.md) (mapped above as well):
+The files changed by [004](../004-image-fields/spec.md) carry its requirement IDs in their row above (one row per file).
+
+Runtime settings (1.20):
 
 | Source file | Spec section | Requirement IDs |
 | --- | --- | --- |
-| `src/Section/SettingType.php` | [004](../004-image-fields/spec.md) | FR-001 |
-| `src/Section/SettingField.php` | [004](../004-image-fields/spec.md) | FR-001 |
-| `src/Section/SettingsSectionRegistry.php` | [004](../004-image-fields/spec.md) | FR-002 |
-| `src/Settings/InstanceSettings.php` | [004](../004-image-fields/spec.md) | FR-003, FR-004, FR-009 |
-| `src/Settings/InstanceSettingsInterface.php` | [004](../004-image-fields/spec.md) | FR-003 |
-| `src/Settings/ValueNormalizer.php` | [004](../004-image-fields/spec.md) | FR-001 |
-| `src/Event/SettingsChangedEvent.php` | [004](../004-image-fields/spec.md) | FR-009 |
-| `src/Portability/ConfigPortability.php` | [004](../004-image-fields/spec.md) | FR-007 |
-| `src/Portability/PortabilityEnvelope.php` | [004](../004-image-fields/spec.md) | FR-007 |
-| `src/Form/SettingsSectionType.php` | [004](../004-image-fields/spec.md) | FR-006 |
-| `src/Form/PortabilityExportType.php` | [004](../004-image-fields/spec.md) | FR-007 |
-| `src/Controller/SettingsController.php` | [004](../004-image-fields/spec.md) | FR-006, FR-007 |
-| `src/Command/ExportSettingsCommand.php` | [004](../004-image-fields/spec.md) | FR-007 |
-| `src/Routing/InstanceSettingsRouteLoader.php` | [004](../004-image-fields/spec.md) | FR-005 |
-| `src/Routing/InstanceSettingsRoutes.php` | [004](../004-image-fields/spec.md) | FR-005 |
-| `src/Twig/InstanceSettingsTwigExtension.php` | [004](../004-image-fields/spec.md) | FR-003 |
-| `src/DependencyInjection/Configuration.php` | [004](../004-image-fields/spec.md) | FR-005, FR-007, FR-008 |
-| `src/DependencyInjection/NowoInstanceSettingsExtension.php` | [004](../004-image-fields/spec.md) | FR-004, FR-005, FR-008 |
 | `src/Runtime/InstanceSettingsRuntimeSource.php` | [USAGE: Runtime settings (1.20)](../../docs/USAGE.md#runtime-settings-120) | FR-RS-001 |
 | `src/Runtime/InstanceSettingsRuntimeWriter.php` | [USAGE: Runtime settings (1.20)](../../docs/USAGE.md#runtime-settings-120) | FR-RS-002 |
 | `src/Runtime/RuntimeSettingTables.php` | [HIGH-LOAD: Runtime settings (1.20)](../../docs/HIGH-LOAD.md#runtime-settings-120) | FR-RS-003 |
@@ -208,7 +182,7 @@ These 115 `src/` files were added by releases after the last review. Each row ma
 | `src/Event/AfterCommitEventDispatcher.php` | Dispatches the bundle's events (SettingsChangedEvent) only once the write is committed (1.10, DDD P2). | FR-STORE-003 |
 | `src/Event/DeferredWork.php` | Work held by AfterCommitEventDispatcher::afterCommit() like an event (1.19): run once the write is committed, dropped... | FR-STORE-003 |
 | `src/Event/SecretExpiryThresholdReachedEvent.php` | An expiring secret reached one of the `expiring_secrets.thresholds` (1.17), dispatched (PSR-14) by SecretExpiryChecke... | FR-STORE-003 |
-| `src/Event/SettingsChanges.php` | [006](../006-change-set/spec.md): builds `SettingsChangedEvent::$changes` (1.25): plain `{from, to}`, secrets `{changed: true}`, long texts as lengths, 16 KB cap; stateless. | FR-001, FR-002, FR-004, FR-006 |
+| `src/Event/SettingsChanges.php` | [006](../006-change-set/spec.md): builds `SettingsChangedEvent::$changes` (1.25): plain `{from, to}`, secrets `{changed: true}`, long texts as lengths, 16 KB cap; stateless. | FR-CHG-001, FR-CHG-002, FR-CHG-004, FR-CHG-006 |
 | `src/Event/SecretRevealedEvent.php` | Audit record of one reveal of a stored secret (1.15, SecretRevealer::reveal()): dispatched through the PSR-14 dispatc... | FR-STORE-003 |
 | `src/Event/SettingsPendingEventsInterface.php` | Committed-but-not-yet-dispatched SettingsChangedEvents (1.11.1, public API, SemVer). | FR-STORE-003 |
 | `src/Event/SettingsTestedEvent.php` | Record of one section test (1.18, SectionTestRunner): dispatched through the PSR-14 dispatcher after the test ran and... | FR-STORE-003 |
@@ -312,9 +286,31 @@ These 115 `src/` files were added by releases after the last review. Each row ma
 | `src/Ui/SectionTestControls.php` | Admin UI: What `settings/_section_test.html.twig` needs to render the Test buttons of one section (1.18): the endpoint URL, the... | FR-UI-004 |
 | `src/Ui/SectionTestView.php` | Admin UI: The translated view of a stored section test report (1.18): what the page shows under a Test button and what the test... | FR-UI-004 |
 
+## Process cache (1.27), attached sections and env-locked fields (1.28)
+
+| Source file | Spec section | Requirement IDs |
+| --- | --- | --- |
+| `src/Cache/CachedSettingRow.php` | Process cache (1.27) | FR-CACHE-001 |
+| `src/Cache/SettingsSnapshot.php` | Process cache (1.27) | FR-CACHE-001 |
+| `src/Cache/SettingsProcessCache.php` | Process cache (1.27) | FR-CACHE-001 |
+| `src/Cache/SettingsGeneration.php` | Process cache (1.27) | FR-CACHE-002 |
+| `src/Cache/SettingsCacheInvalidationObserver.php` | Process cache (1.27) | FR-CACHE-002 |
+| `src/Cache/InstanceSettingsCacheInvalidatorInterface.php` | Process cache (1.27) | FR-CACHE-002 |
+| `src/Cache/SiteBackupRestoreListener.php` | Process cache (1.27) | FR-CACHE-002 |
+| `src/Command/InvalidateCacheCommand.php` | Process cache (1.27) | FR-CACHE-002 |
+| `src/Repository/SettingsSnapshotReaderInterface.php` | Process cache (1.27) | FR-CACHE-001 |
+| `src/Secret/StoredSecretDecoder.php` | Process cache (1.27) | FR-CACHE-003 |
+| `src/DependencyInjection/Compiler/ProcessCachePoolPass.php` | Process cache (1.27) | FR-CACHE-004 |
+| `src/Settings/MultiSectionSettingsWriterInterface.php` | Attached sections (1.28) | FR-ATTACH-001 |
+| `src/Settings/SectionSave.php` | Attached sections (1.28) | FR-ATTACH-001 |
+| `src/Exception/InvalidSectionValuesException.php` | Attached sections (1.28) | FR-ATTACH-001 |
+| `src/Resources/views/Form/attached_section.html.twig` | Attached sections (1.28) | FR-ATTACH-001 |
+| `src/Section/EnvLocks.php` | Env-locked fields (1.28) | FR-ENVLOCK-001 |
+| `src/Section/SettingsSectionEnvLocksInterface.php` | Env-locked fields (1.28) | FR-ENVLOCK-001 |
+
 ## Totals
 
-- Mapped files: **225** of the 225 files under `src/` (re-audited 2026-11-29).
+- Mapped files: **242** of the 242 files under `src/`, one row each (re-audited 2026-12-30).
 - [006](../006-change-set/spec.md) (1.25, change set): `SettingsChanges` added; `SettingsChangedEvent`, `InstanceSettings` and `RuntimeSettingAdminGuard` changed.
 - FR-RS-001..005 (1.20, runtime settings): source, writer, section version tokens, admin guard, ports binding; see the linked docs.
 - Re-audit: run the audit command and compare with this table on every PR that adds, moves or removes a file under `src/`.
