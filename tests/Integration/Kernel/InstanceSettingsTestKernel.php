@@ -66,12 +66,12 @@ final class InstanceSettingsTestKernel extends Kernel
     protected function build(ContainerBuilder $container): void
     {
         if ($this->workerNoReset) {
-            // 1.20: FrankenPHP worker mode with kernel reset false: no services resetter between requests.
+            // 1.20: FrankenPHP worker mode with kernel reset false: nothing is reset between requests.
             $container->addCompilerPass(new class implements CompilerPassInterface {
                 public function process(ContainerBuilder $container): void
                 {
                     $container->removeDefinition('messenger.listener.reset_services');
-                    $container->removeDefinition('services_resetter');
+                    $container->register('services_resetter', NoopServicesResetter::class)->setPublic(true);
                 }
             });
         }

@@ -55,6 +55,11 @@ All notable changes to this project are documented here. The format follows
 - The attached sections example has the `security.area_roles._portability` entry that the build requires
   ([USAGE.md](USAGE.md#attached-sections-128)).
 
+### Tests
+
+- The worker mode test kernel replaces the services resetter with a no-op instead of removing it: Symfony 7.4.28, 8.1.16
+  and 8.2.3 do not build a container without it.
+
 ## [1.28.0] - 2026-12-29
 
 ### Added
