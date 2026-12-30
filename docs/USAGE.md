@@ -23,7 +23,7 @@
 - [Secrets](#secrets)
   - [Expiring secrets (1.17)](#expiring-secrets-117)
   - [Default expiry notifier (1.21)](#default-expiry-notifier-121)
-    - [Example: Symfony Beacon without SecretExpiryReminder](#example-symfony-beacon-without-secretexpiryreminder)
+    - [Example: the host application without SecretExpiryReminder](#example-the-host-application-without-secretexpiryreminder)
 - [Image fields](#image-fields)
   - [Crop step (1.8)](#crop-step-18)
   - [Image input box and cards (1.12)](#image-input-box-and-cards-112)
@@ -49,7 +49,7 @@
 - [Translations](#translations)
 - [Doctrine schema and migrations](#doctrine-schema-and-migrations)
 - [Runtime settings (1.20)](#runtime-settings-120)
-  - [Example: Beacon chat retention and per-IP rate limits](#example-beacon-chat-retention-and-per-ip-rate-limits)
+  - [Example: the host application chat retention and per-IP rate limits](#example-the-host-application-chat-retention-and-per-ip-rate-limits)
 - [Using it from a DDD / hexagonal application](#using-it-from-a-ddd--hexagonal-application)
 
 ## Contributing a settings section
@@ -657,7 +657,7 @@ For **secret** fields: a non-empty string replaces the secret, `null` or `''` re
 ### Expiring secrets (1.17)
 
 An API key, a certificate password or an OAuth client secret that expires on a known day can carry its **expiry date**
-(Symfony Beacon request, owner decision D-20261114-09). Opt-in, per field, and off by default:
+(host application request, owner decision D-20261114-09). Opt-in, per field, and off by default:
 
 ```yaml
 # config/packages/nowo_instance_settings.yaml
@@ -727,7 +727,7 @@ threshold: the threshold is recorded before the event is dispatched, so a proces
 skips it (the next smaller threshold still fires); a listener that throws releases it for the next run, which then
 re-runs every listener of that event.
 
-Without the 1.21 notifier ([below](#default-expiry-notifier-121)) the bundle sends nothing itself: the host turns the event into its own reminders. Symfony Beacon sends a bell
+Without the 1.21 notifier ([below](#default-expiry-notifier-121)) the bundle sends nothing itself: the host turns the event into its own reminders. The host application sends a bell
 notification and an e-mail:
 
 ```php
@@ -772,7 +772,7 @@ the date row of the previous secret; set the new date with `save()` or `SecretEx
 ### Default expiry notifier (1.21)
 
 The 1.17 event leaves the reminders to the host. Since 1.21 the bundle can send them itself (KIT-88, from the Symfony
-Beacon re-audit): an e-mail and / or a bell notification to the people holding `notify.roles`, at `notify.days` before
+The host application re-audit): an e-mail and / or a bell notification to the people holding `notify.roles`, at `notify.days` before
 the date, **once per secret, threshold and recipient**. Off by default; with it off nothing changes (no table, no
 service).
 
@@ -887,11 +887,11 @@ RecurringMessage::cron('0 8 * * *', new RunCommandMessage('nowo:instance-setting
 
 Other listeners of the event keep working next to the notifier.
 
-#### Example: Symfony Beacon without `SecretExpiryReminder`
+#### Example: the host application without `SecretExpiryReminder`
 
-Beacon's `App\Shared\Settings\Expiry\SecretExpiryReminder` (a bell notice and an e-mail to every active manager,
+The host application's `App\Shared\Settings\Expiry\SecretExpiryReminder` (a bell notice and an e-mail to every active manager,
 developer and administrator, developers linked to the section, managers to the start page) becomes configuration, a
-recipient provider and — until Beacon's inbox runs on NotifyKit — a small channel for its own inbox:
+recipient provider and — until the host application's inbox runs on NotifyKit — a small channel for its own inbox:
 
 ```yaml
 # config/packages/nowo_instance_settings.yaml
@@ -953,7 +953,7 @@ use Nowo\InstanceSettingsBundle\Expiry\Notify\ExpiryNoticeLinks;
 use Nowo\InstanceSettingsBundle\Expiry\Notify\ExpiryRecipient;
 use Symfony\Contracts\Translation\TranslatorInterface;
 
-/** Beacon's own bell until the inbox runs on NotifyKit (then: delete this class, notify_kit: auto does it). */
+/** The host's own bell until the inbox runs on NotifyKit (then: delete this class, notify_kit: auto does it). */
 final readonly class InboxExpiryChannel implements ExpiryNoticeChannelInterface
 {
     public function __construct(
@@ -994,7 +994,7 @@ final readonly class InboxExpiryChannel implements ExpiryNoticeChannelInterface
 ```
 
 Then delete `SecretExpiryReminder`, and the `secret_expiring` / `secret_expired` rows of `EmailTemplateCatalog` once the
-bundle mail (or an override of its templates with Beacon's branded layout) replaces them. `MaintenanceSchedule` keeps
+bundle mail (or an override of its templates with the host application's branded layout) replaces them. `MaintenanceSchedule` keeps
 its `'0 8 * * *' => 'nowo:instance-settings:check-expiring-secrets --no-interaction'` entry unchanged; add
 `'30 3 * * 0' => 'nowo:instance-settings:purge-expiry-notices --no-interaction'` for the marker retention.
 
@@ -1310,7 +1310,7 @@ How it resolves, given an error page often renders because the database is down:
   image's; no WebP `<source>` (`webp: false`). The file route serves a filesystem-store file only while its setting
   row exists, so a file placed in the directory by hand without seeding it is advertised but answers 404: seed it
   (`nowo:instance-settings:seed`) or upload it.
-- **Any other store (1.26, Beacon spec 298): through the settings.** With `files.store: doctrine` (the default; one
+- **Any other store (1.26, host application spec 298): through the settings.** With `files.store: doctrine` (the default; one
   image table every pod shares, e.g. on Kubernetes without a shared volume) the provider reads the field like every
   other brand image, `InstanceSettingsInterface::getFile('brand.extra_<id>')`: the setting row's `isf:` reference, then
   the store's metadata row (no bytes). Same URL, same `width` / `height`. While the database (or the store) is
@@ -1586,11 +1586,11 @@ GET and POST.
 ### Attached sections (1.28)
 
 A section can show and save the fields of other sections inside its page. Reference case: SlackKit owns the `slack`
-section, and Beacon needs its own key `slack_import.app_mode` (internal or distributed app) on that same Slack page,
+section, and the host application needs its own key `slack_import.app_mode` (internal or distributed app) on that same Slack page,
 without overriding SlackKit's section.
 
 ```php
-// Beacon: src/Settings/SlackImportSettingsSection.php
+// Host application: src/Settings/SlackImportSettingsSection.php
 final class SlackImportSettingsSection extends AbstractSettingsSection implements SettingsSectionEnvLocksInterface
 {
     public function __construct(
@@ -1765,7 +1765,7 @@ workers see the change within `version_ttl`, without a restart.
 - **With RuntimeEnvBundle**: when both bundles enable `runtime_setting`, bind `nowo_runtime_setting.source` and
   `writer` yourself (to one backend, or to a routing source and writer of your own); the build fails otherwise.
 
-### Example: Beacon chat retention and per-IP rate limits
+### Example: the host application chat retention and per-IP rate limits
 
 A host section owns the values; ChatKit and the host's rate limiter read them through the contract.
 

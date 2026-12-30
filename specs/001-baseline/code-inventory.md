@@ -173,7 +173,7 @@ These 115 `src/` files were added by releases after the last review. Each row ma
 | `src/Doctrine/FileStoreTransactionConnection.php` | Driver connection of FileStoreTransactionMiddleware: reports the real transaction and its savepoints to the observers... | FR-ORM-002 |
 | `src/Doctrine/FileStoreTransactionDriver.php` | Driver of FileStoreTransactionMiddleware: wraps each connection in a FileStoreTransactionConnection. | FR-ORM-002 |
 | `src/Doctrine/FileStoreTransactionMiddleware.php` | DBAL middleware of the bundle's connection: tells its observers when a **real** database transaction starts, commits... | FR-ORM-002 |
-| `src/Doctrine/KeyCollationListener.php` | Exact-match collation of the key columns (`section`, `name`) of the bundle tables on MySQL / MariaDB (1.19, Beacon sp... | FR-ORM-002 |
+| `src/Doctrine/KeyCollationListener.php` | Exact-match collation of the key columns (`section`, `name`) of the bundle tables on MySQL / MariaDB (1.19, the host application sp... | FR-ORM-002 |
 | `src/Doctrine/SequenceId.php` | The id of a row the bundle inserts with plain DBAL (1.19): null when the database generates it (IDENTITY, AUTO_INCREM... | FR-ORM-002 |
 | `src/Doctrine/SettingsEntityManager.php` | The bundle's own entity manager (1.11, architecture bar rule 6). | FR-ORM-002 |
 | `src/Doctrine/TransactionObserverInterface.php` | Told by FileStoreTransactionMiddleware about the **real** database transactions of the bundle's connection and their... | FR-ORM-002 |
@@ -187,7 +187,7 @@ These 115 `src/` files were added by releases after the last review. Each row ma
 | `src/Event/SettingsPendingEventsInterface.php` | Committed-but-not-yet-dispatched SettingsChangedEvents (1.11.1, public API, SemVer). | FR-STORE-003 |
 | `src/Event/SettingsTestedEvent.php` | Record of one section test (1.18, SectionTestRunner): dispatched through the PSR-14 dispatcher after the test ran and... | FR-STORE-003 |
 | `src/EventListener/WorkerBoundaryResetListener.php` | Clears the settings memo and the bundle's private entity manager at every unit-of-work boundary (REQ-RUNTIME-002). | FR-ACC-001 |
-| `src/Exception/SettingsConflictException.php` | Store and persistence: A section form was saved over a change another editor saved since the form was opened (1.19, Beacon spec 239, Snapsho... | FR-STORE-003 |
+| `src/Exception/SettingsConflictException.php` | Store and persistence: A section form was saved over a change another editor saved since the form was opened (1.19, host application spec 239, Snapsho... | FR-STORE-003 |
 | `src/Expiry/DoctrineSecretExpiryStore.php` | Database store of the expiry dates (table `instance_setting_secret_expiry`, 1.17). | FR-EXPIRY-001 |
 | `src/Expiry/ExpiringSecret.php` | One expiring secret within a window (1.17), the value object of ExpiringSecretSourceInterface: where it is (section,... | FR-EXPIRY-001 |
 | `src/Expiry/ExpiringSecretSourceInterface.php` | Read port of the expiring secrets (1.17): which declared expiring secret fields expire within a window. | FR-EXPIRY-001 |
@@ -228,8 +228,8 @@ These 115 `src/` files were added by releases after the last review. Each row ma
 | `src/Form/ThemeCardsType.php` | Theme-card picker (1.6, IS-2): a single choice rendered as a radio group of cards, each with a colour swatch of the o... | FR-UI-003 |
 | `src/Repository/RepositorySettingRowReader.php` | Store and persistence: Default SettingRowReaderInterface: maps the rows of the aliased SettingValueRepositoryInterface to StoredSettingRows... | FR-ORM-001 |
 | `src/Repository/RepositorySettingRowWriter.php` | Store and persistence: Default SettingRowWriterInterface: maps the rows onto the entities of the aliased SettingValueRepositoryInterface and... | FR-ORM-001 |
-| `src/Repository/SectionLock.php` | Store and persistence: The write lock of one settings section (1.19, Beacon spec 239): a sentinel row of the settings table under the reserv... | FR-ORM-001 |
-| `src/Repository/SectionLockingRepositoryInterface.php` | Store and persistence: Optional capability of a SettingValueRepositoryInterface (1.19, Beacon spec 239): the writers of one section are seri... | FR-ORM-001 |
+| `src/Repository/SectionLock.php` | Store and persistence: The write lock of one settings section (1.19, host application spec 239): a sentinel row of the settings table under the reserv... | FR-ORM-001 |
+| `src/Repository/SectionLockingRepositoryInterface.php` | Store and persistence: Optional capability of a SettingValueRepositoryInterface (1.19, host application spec 239): the writers of one section are seri... | FR-ORM-001 |
 | `src/Repository/SettingRowReaderInterface.php` | Store and persistence: Read port of the stored settings as persistence-neutral rows (1.10, DDD P2): an application that reports on, audits o... | FR-ORM-001 |
 | `src/Repository/SettingRowWriterInterface.php` | Store and persistence: Write port of the raw settings store with persistence-neutral rows (1.11, architecture bar rule 3): the counterpart o... | FR-ORM-001 |
 | `src/Repository/StoredSecretStateInterface.php` | Store and persistence: Optional capability of a SettingValueRepositoryInterface (1.19, audit QQ-L-1): the stored form of the secret rows of... | FR-ORM-001 |
@@ -271,11 +271,11 @@ These 115 `src/` files were added by releases after the last review. Each row ma
 | `src/SectionTest/TestStatus.php` | Outcome of one check of a section test, and the overall outcome of a TestReport (1.18). | FR-SECTIONTEST-001 |
 | `src/Seed/SeedFileException.php` | [002](../002-seed-from-fallbacks/spec.md): A seed file (or seed data) refused by SeedFileSeeder before anything was written (1.7, IS-3). | FR-SEED-002 |
 | `src/Seed/SeedFileSeeder.php` | [002](../002-seed-from-fallbacks/spec.md): Loads a host **seed file** (1.7, IS-3): the initial data of an instance — plain values and images — committed in the... | FR-SEED-002 |
-| `src/Settings/SectionSnapshot.php` | What a section looked like when an editor opened it (1.19, Beacon spec 239): one fingerprint per field (and per expir... | FR-STORE-001 |
+| `src/Settings/SectionSnapshot.php` | What a section looked like when an editor opened it (1.19, host application spec 239): one fingerprint per field (and per expir... | FR-STORE-001 |
 | `src/Settings/SettingsMemoObserver.php` | Drops the settings memo (InstanceSettings) when a transaction of the bundle's connection, or one of its savepoints, r... | FR-STORE-001 |
-| `src/Settings/SnapshotSettingsWriterInterface.php` | Saves a section form without losing what another editor saved meanwhile (1.19, Beacon spec 239). | FR-STORE-001 |
-| `src/Transaction/InstanceSettingsTransactionRunner.php` | 1.19 (Beacon spec 239): the runner of every write unit of the settings store, registered as `nowo_instance_settings.t... | FR-TRANSACTION-001 |
-| `src/Transaction/StorageFailureListener.php` | 1.19 (Beacon spec 239), 1.22 (REQ-RUNTIME-003): a lock conflict of a route of the bundle answers 409 + CONFLICT_001 / CONFLICT_002 (503 per host), a form conflict 409 SETTINGS_CHANGED. | FR-TRANSACTION-001 |
+| `src/Settings/SnapshotSettingsWriterInterface.php` | Saves a section form without losing what another editor saved meanwhile (1.19, host application spec 239). | FR-STORE-001 |
+| `src/Transaction/InstanceSettingsTransactionRunner.php` | 1.19 (host application spec 239): the runner of every write unit of the settings store, registered as `nowo_instance_settings.t... | FR-TRANSACTION-001 |
+| `src/Transaction/StorageFailureListener.php` | 1.19 (host application spec 239), 1.22 (REQ-RUNTIME-003): a lock conflict of a route of the bundle answers 409 + CONFLICT_001 / CONFLICT_002 (503 per host), a form conflict 409 SETTINGS_CHANGED. | FR-TRANSACTION-001 |
 | `src/Ui/ImagePreview.php` | Admin UI: Admin preview of the image stored in an image field (1.5, audit IO Q3): the file route URL of the stored original, pr... | FR-UI-004 |
 | `src/Ui/SecretReveal.php` | Admin UI: What `settings/_secret_reveal.html.twig` needs to render the Reveal control of the revealable secret rows of one sect... | FR-UI-004 |
 | `src/Ui/SectionGroupTab.php` | Admin UI: One subtab of a section page (1.14): its code, label, fields and error count. | FR-UI-004 |

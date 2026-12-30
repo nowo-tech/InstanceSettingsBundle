@@ -176,7 +176,7 @@ composer update nowo-tech/instance-settings-bundle
 From **1.25.x**: `composer update nowo-tech/instance-settings-bundle`. Nothing to change for hosts on
 `files.store: filesystem`.
 
-- **`files.store: doctrine` with error illustrations (Beacon spec 298).** The configuration that failed the build
+- **`files.store: doctrine` with error illustrations (host application spec 298).** The configuration that failed the build
   (`brand.error_illustrations.base` with the database store) now boots, and the provider service
   `nowo_instance_settings.brand.error_illustration_provider` is registered with every store whenever UiKit's error
   illustration SPI is installed. To use it, point UiKit at it as with the filesystem store:
@@ -354,9 +354,9 @@ table or schema change is added (`migrations:diff` stays empty).
    `doctrine.entity_manager` when set.
 5. Set `framework.router.default_uri` so the links in the mails are absolute URLs of your site when the command runs
    from cron.
-6. A host listener of `SecretExpiryThresholdReachedEvent` that sent the same reminders (Symfony Beacon's
-   `SecretExpiryReminder`) must go, or the people get them twice. See the Beacon example in
-   [USAGE](USAGE.md#example-symfony-beacon-without-secretexpiryreminder).
+6. A host listener of `SecretExpiryThresholdReachedEvent` that sent the same reminders (the host application's
+   `SecretExpiryReminder`) must go, or the people get them twice. See the host application example in
+   [USAGE](USAGE.md#example-the-host-application-without-secretexpiryreminder).
 
 7. `ExpiryRecipient::$canOpenSettings` defaults to **false** (fail closed): pass `true` for the people who may open the
    settings, or they get `fallback_link_route` (or no link). An address that is not RFC 5322 is refused when the
@@ -575,7 +575,7 @@ Nothing to do: expiring secrets are opt-in (`expiring_secrets.enabled`, default 
 maps no new entity (`doctrine:migrations:diff` and `doctrine:schema:validate` see the 1.16 schema), registers no new
 service or command, and every field renders, saves, exports and imports as in 1.16.
 
-To use them (Symfony Beacon request, owner decision D-20261114-09):
+To use them (host application request, owner decision D-20261114-09):
 
 1. Set `nowo_instance_settings.expiring_secrets.enabled: true` in the host configuration (a literal boolean, not
    prepended by another bundle) and declare the fields: `SettingField::secret('api_key', 'sms.api_key', expires: true)`.
@@ -676,7 +676,7 @@ Nothing to do: every new option defaults to the behaviour of 1.15.
 - **`web_ui.navigation_hidden`** (new, default `[]`): sections left out of the bundle page's tab bar and of the
   "first section" redirect. Presentation only — access, exports, embeds and the section's own URL are unchanged. A
   host that hid a section by denying its area to everybody (`area_roles`) only to keep it out of the tab bar can
-  now use this instead; one that denies it for real must keep `area_roles`. Example (Symfony Beacon):
+  now use this instead; one that denies it for real must keep `area_roles`. Example (the host application):
   `navigation_hidden: [brand, appearance]`.
 - Unknown section names in both options are ignored with a `debug` log line, never an error.
 - **`web_ui.reveal_on_toggle`** (new, default `false`) and **`web_ui.reveal_toggle_only`** (default `false`): the

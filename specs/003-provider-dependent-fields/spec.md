@@ -81,7 +81,7 @@ that is not one of the controlling choice / bool values, **When** the section de
 ## Non-goals
 
 - Chained conditions (a dependent field controlling another one) and expressions other than "value in list".
-- Disabling inputs (Beacon's `field_visibility` mode): hidden fields are still submitted.
+- Disabling inputs (the host application's `field_visibility` mode): hidden fields are still submitted.
 
 ## Validation commands
 
