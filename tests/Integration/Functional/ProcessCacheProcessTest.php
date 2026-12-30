@@ -81,7 +81,7 @@ final class ProcessCacheProcessTest extends TestCase
         $writer->writeRows([new StoredSettingRow('general', 'site_name', 'Acme', false, null, new DateTimeImmutable())]);
 
         // A deadline per answer (stream_select, 60 s) and proc_terminate() on timeout bound the child.
-        // @phpstan-ignore frankenphp.classic.noUnlimitedIoTimeout
+        // @phpstan-ignore frankenphp.classic.noUnlimitedIoTimeout (test only, each answer to a command has a deadline)
         $process = proc_open([PHP_BINARY, dirname(__DIR__, 2) . '/Fixtures/bin/process-cache-worker.php', $this->run, '1'], [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes);
         self::assertTrue(is_resource($process));
         // Never block on the worker's stderr: it is read (non-blocking) only to explain a failure.
