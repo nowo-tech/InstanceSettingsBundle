@@ -72,6 +72,10 @@ final class ImportSettingsCommand extends Command
             }
             $io->warning('Not imported, set by the server environment: ' . implode(', ', $skipped) . '.');
         }
+        if ($result->readOnly !== []) {
+            // 1.29: read-only fields of the file, left as the application filled them (keys only).
+            $io->warning('Not imported, filled in by the application: ' . implode(', ', $result->readOnly) . '.');
+        }
         $keys = $result->changedKeys();
         if ($keys === []) {
             $io->success($dryRun ? 'Valid file; nothing would change.' : 'Nothing changed.');

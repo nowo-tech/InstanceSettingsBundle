@@ -23,6 +23,8 @@
 {%- set _pt = nowo_ui_page_type|default(null) -%}
 {%- set _actions = actions|default([]) -%}
 {%- set _form_id = _actions is empty ? null : (form.vars.attr.id ?? (form.vars.id ? form.vars.id ~ '-form' : 'nowo-ui-section-form')) -%}
+{#- 1.29: errors of the form itself (an expired token), as UiKit's `section_form` partial prints them -#}
+{%- set _root_errors = form.vars.errors|length > 0 -%}
 {%- set _request = app is defined and app ? app.request : null -%}
 {%- set _nonce = nonce|default(_request ? _request.attributes.get('csp_nonce') : null) -%}
 {%- set _tab_class = nowo_ui_class('tab', bundle) -%}
@@ -41,7 +43,10 @@
         {% endfor %}
     </div>
 {% endset %}
-{{ form_start(form, {attr: {class: nowo_ui_class('form', bundle), 'data-nowo-ui-region': 'form'}|merge(_form_id ? {id: _form_id} : {})|merge(nowo_ui_theme.attributesFor('form', bundle, {}, _pt))}) }}
+{{ form_start(form, {attr: {class: nowo_ui_class('form', bundle), 'data-nowo-ui-region': 'form'}|merge(_root_errors ? {'aria-describedby': form.vars.id ~ '_root_errors'} : {})|merge(_form_id ? {id: _form_id} : {})|merge(nowo_ui_theme.attributesFor('form', bundle, {}, _pt))}) }}
+    {%- if _root_errors %}
+    <div id="{{ form.vars.id }}_root_errors" class="{{ nowo_ui_class('form_errors', bundle) }}" role="alert" data-nowo-ui-region="form-errors"{{ nowo_ui_attrs('form_errors', bundle) }}>{{ form_errors(form) }}</div>
+    {%- endif %}
     <div id="{{ groups.id }}" class="nowo-ui-locale-tabs nowo-instance-settings-tabs" data-nowo-instance-settings-tabs data-nowo-instance-settings-group-parameter="{{ groups.parameter }}" data-nowo-ui-tabs data-nowo-ui-tabs-upgrade data-nowo-ui-tabs-active="{{ groups.id ~ '-' ~ groups.active }}" data-nowo-ui-tabs-tab-class="{{ _tab_class }}" data-nowo-ui-tabs-tab-active-class="{{ _tab_active_class }}">
         <div role="tablist" aria-label="{{ 'tabs.label'|trans({}, 'NowoInstanceSettingsBundle') }}" class="{{ nowo_ui_class('locale_tabs_nav', bundle) }}" data-nowo-ui-tabs-list hidden{{ nowo_ui_attrs('locale_tabs_nav', bundle) }}>
             {%- for tab in groups.tabs %}

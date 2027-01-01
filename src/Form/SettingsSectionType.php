@@ -39,6 +39,7 @@ use Symfony\Component\Form\FormEvent;
 use Symfony\Component\Form\FormEvents;
 use Symfony\Component\Form\FormInterface;
 use Symfony\Component\Form\FormTypeInterface;
+use Symfony\Component\Form\FormView;
 use Symfony\Component\Form\Util\FormUtil;
 use Symfony\Component\Form\Util\StringUtil;
 use Symfony\Component\OptionsResolver\Exception\InvalidOptionsException;
@@ -47,8 +48,10 @@ use Symfony\Component\OptionsResolver\OptionsResolver;
 use Symfony\Component\Translation\TranslatableMessage;
 
 use function abs;
+use function array_intersect_key;
 use function array_replace_recursive;
 use function array_reverse;
+use function implode;
 use function in_array;
 use function is_array;
 use function is_string;
@@ -65,6 +68,8 @@ use function strtolower;
  * Image fields (1.4) use {@see SettingImageType} (unmapped upload + "remove" when an image is stored).
  *
  * Colour fields (1.12) use {@see SettingColorType} (hex text input + native swatch + preset reset).
+ *
+ * Read-only fields (1.29, {@see SettingField::withReadOnly()}) use {@see SettingReadOnlyType} (text, no input).
  *
  * Provider-dependent fields (1.3, {@see SettingField::withVisibleWhen()}) carry the UiKit `visible-when` row
  * attributes (`row_attr`), so the peer hides them without disabling or clearing them. On submit, a field hidden for the
@@ -160,6 +165,21 @@ final class SettingsSectionType extends AbstractType
     /** Form theme of an attached section's fieldset (1.28): a `<fieldset>` named by its `<legend>`. */
     public const ATTACHED_FORM_THEME = '@NowoInstanceSettingsBundle/Form/attached_section.html.twig';
 
+    /**
+     * Row attribute of a read-only field (1.29, {@see SettingField::withReadOnly()}), carrying its field name: the row
+     * prints the value as text, without an input.
+     */
+    public const READ_ONLY_ATTRIBUTE = 'data-nowo-instance-settings-read-only';
+
+    /** Block prefix of a secret with a Replace box or an expiry date (1.29, {@see self::SECRET_GROUP_FORM_THEME}). */
+    public const SECRET_GROUP_BLOCK_PREFIX = 'nowo_instance_settings_secret';
+
+    /** Form theme that draws such a secret and its companion rows as one group (1.29). */
+    public const SECRET_GROUP_FORM_THEME = '@NowoInstanceSettingsBundle/Form/secret_group.html.twig';
+
+    /** Form options of a field that still apply to its read-only row (1.29); the others belong to its input. */
+    private const READ_ONLY_FORM_OPTIONS = ['label' => true, 'label_translation_parameters' => true, 'help' => true, 'help_translation_parameters' => true, 'row_attr' => true];
+
     /** Prefix of the form child of an attached section (1.28): `attached:<section>`; a colon never occurs in a field name. */
     public const ATTACHED_PREFIX = 'attached:';
 
@@ -221,6 +241,8 @@ final class SettingsSectionType extends AbstractType
                     // SecretType is compound: by default its errors bubble to the root form, which the settings
                     // scaffold does not render. Keep them on the field so they show next to it.
                     'error_bubbling' => false,
+                    // 1.29: drawn with its Replace and expiry date rows as one group.
+                    'block_prefix' => $locked || $field->expires ? self::SECRET_GROUP_BLOCK_PREFIX : null,
                 ], $field->formOptions));
                 if ($locked) {
                     // 1.17: without it, a value submitted for the locked row is ignored (the stored secret is kept).
@@ -271,6 +293,15 @@ final class SettingsSectionType extends AbstractType
                 $base['required'] = false;
                 $base['help']     = new TranslatableMessage(self::ENV_LOCKED_HELP, ['%source%' => $source], NowoInstanceSettingsBundle::TRANSLATION_DOMAIN);
             }
+            if ($field->readOnly) {
+                // 1.29: the value as text; always disabled, so a posted value is ignored even while the row is left out.
+                $base['row_attr'] = ($base['row_attr'] ?? []) + [self::READ_ONLY_ATTRIBUTE => $name];
+                $base['required'] = false;
+                $base['disabled'] = true;
+                $this->addWithDefaults($builder, $name, SettingReadOnlyType::class, [SettingReadOnlyType::FIELD => $field] + array_replace_recursive($base, array_intersect_key($field->formOptions, self::READ_ONLY_FORM_OPTIONS)));
+
+                continue;
+            }
             [$type, $extra] = self::widget($field);
             if ($field->hasThemeCards()) {
                 // 1.6 SettingField::withThemeCards(): the same choice as radio cards with swatches.
@@ -303,6 +334,29 @@ final class SettingsSectionType extends AbstractType
             $builder->addEventListener(FormEvents::PRE_SUBMIT, static function (FormEvent $event) use ($dependent, $keepTyped, $locked): void {
                 self::keepHiddenFields($event, $dependent, $keepTyped, $locked);
             });
+        }
+    }
+
+    /**
+     * Names the input of every secret by the label of its field (1.29). {@see SecretType} is compound, so that label is
+     * not tied to an input, and every input is labelled "New value". `aria-labelledby` points to both labels ("Bot token
+     * New value"), so the name holds the text shown next to the input. A name set by the section (`value_options`) stays.
+     *
+     * @param array{fields: array<string, SettingField>} $options
+     */
+    public function finishView(FormView $view, FormInterface $form, array $options): void
+    {
+        foreach ($options['fields'] as $name => $field) {
+            $row   = $field->secret ? ($view->children[$name] ?? null) : null;
+            $input = $row?->children[SecretFieldApplier::KEY_VALUE] ?? null;
+            if ($row === null || $input === null || $row->vars['label'] === false || isset($input->vars['attr']['aria-label']) || isset($input->vars['attr']['aria-labelledby'])) {
+                continue;
+            }
+            $ids = [self::labelId($row)];
+            if ($input->vars['label'] !== false) {
+                $ids[] = self::labelId($input);
+            }
+            $input->vars['attr']['aria-labelledby'] = implode(' ', $ids);
         }
     }
 
@@ -509,6 +563,16 @@ final class SettingsSectionType extends AbstractType
 
             return HiddenSecrets::tryFrom($value) ?? throw new InvalidOptionsException(sprintf('The "hidden_secrets" option is "drop" or "keep_typed", got "%s".', $value));
         });
+    }
+
+    /**
+     * The id of a row's label, given to it when it has none.
+     */
+    private static function labelId(FormView $row): string
+    {
+        $row->vars['label_attr']['id'] ??= $row->vars['id'] . '_label';
+
+        return (string) $row->vars['label_attr']['id'];
     }
 
     /**

@@ -770,7 +770,9 @@ final class InstanceSettings implements InstanceSettingsInterface, SnapshotSetti
         $conflicts = [];
         foreach ($normalized as $name => $value) {
             $was = $base->fingerprint($name);
-            if ($was === null || $was === $now[$name]) {
+            // 1.29: a read-only field is never the editor's change (only the section's own save filter can add one here), so
+            // it never conflicts.
+            if ($was === null || $was === $now[$name] || $fields[$name]->readOnly) {
                 continue;
             }
             if (!$fields[$name]->secret) {

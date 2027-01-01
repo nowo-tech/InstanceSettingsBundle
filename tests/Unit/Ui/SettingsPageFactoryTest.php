@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Nowo\InstanceSettingsBundle\Tests\Unit\Ui;
 
+use Nowo\InstanceSettingsBundle\Section\SettingsNotice;
 use Nowo\InstanceSettingsBundle\Tests\Fixtures\GeneralFixtureSection;
 use Nowo\InstanceSettingsBundle\Tests\Fixtures\IntroFixtureSection;
 use Nowo\InstanceSettingsBundle\Tests\Fixtures\MailerFixtureSection;
@@ -128,6 +129,19 @@ final class SettingsPageFactoryTest extends TestCase
         self::assertSame(['b.notice', 'app', ['%f%' => 'token']], [$notices[1]->key, $notices[1]->domain, $notices[1]->params]);
         self::assertSame($label, $notices[2]);
         self::assertSame([], PageFixtures::factory()->notices([], 'app'));
+    }
+
+    public function testANoticeWithAToneIsStillALabelAndItsToneComesApart(): void
+    {
+        $label   = new Label('z.notice', 'third');
+        $given   = ['a.notice', SettingsNotice::success($label), SettingsNotice::info('b.notice'), SettingsNotice::warning(new TranslatableMessage('c.notice', [], 'other')), new SettingsNotice('d.notice')];
+        $notices = PageFixtures::factory()->notices($given, 'app');
+
+        self::assertSame(['a.notice', 'z.notice', 'b.notice', 'c.notice', 'd.notice'], array_map(static fn (Label $notice): string => $notice->key, $notices));
+        self::assertSame($label, $notices[1]);
+        self::assertSame(['app', 'other'], [$notices[2]->domain, $notices[3]->domain]);
+        self::assertSame(['warning', 'success', 'info', 'warning', 'warning'], SettingsPageFactory::noticeTones($given));
+        self::assertSame([], SettingsPageFactory::noticeTones([]));
     }
 
     public function testEmptyAndPortabilityPages(): void

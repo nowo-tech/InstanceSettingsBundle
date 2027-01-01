@@ -244,7 +244,7 @@ final class SettingsSectionRegistry
 
     /**
      * A `visible_when` field depends on another field of the same section that is not secret and not itself
-     * provider-dependent; with a choice (bool) controller every value must be one of its choices ('1' / '').
+     * provider-dependent nor read-only (1.29); with a choice (bool) controller every value must be one of its choices ('1' / '').
      *
      * @param array<string, SettingField> $fields
      */
@@ -267,6 +267,9 @@ final class SettingsSectionRegistry
         if ($target->type === SettingType::Image) {
             throw new LogicException(sprintf('%s: visible_when.field "%s" is an image field.', $where, $target->name));
         }
+        if ($target->readOnly) {
+            throw new LogicException(sprintf('%s: visible_when.field "%s" is read-only (the page has no input to follow).', $where, $target->name));
+        }
         $allowed = match ($target->type) {
             SettingType::Choice => array_map(SettingField::visibilityValue(...), $target->choices),
             SettingType::Bool   => ['1', ''],
@@ -284,7 +287,7 @@ final class SettingsSectionRegistry
 
     /**
      * A colour field's preset source (1.12, {@see SettingField::withPresetFrom()}) is another field of the same section
-     * whose value is rendered: not a secret, not an image.
+     * whose value is rendered in an input: not a secret, not an image, not read-only (1.29).
      *
      * @param array<string, SettingField> $fields
      */
@@ -295,6 +298,9 @@ final class SettingsSectionRegistry
             return;
         }
         $target = $fields[$from['field']] ?? null;
+        if ($target?->readOnly === true) {
+            throw new LogicException(sprintf('Field "%s" of instance settings section "%s": the preset colour source "%s" is read-only (the page has no input to follow).', $field->name, $section, $target->name));
+        }
         if ($target === null || $target->secret || $target->type === SettingType::Image) {
             throw new LogicException(sprintf('Field "%s" of instance settings section "%s": the preset colour source "%s" must be a plain (not secret, not image) field of the section.', $field->name, $section, $from['field']));
         }

@@ -289,6 +289,10 @@ final class SettingsController extends AbstractController
             // 1.28 (audit ZRU-L2): env-locked fields of the file, left as the environment sets them (keys only).
             $this->addFlash('warning', $this->trans('portability.import.skipped_locked', ['%keys%' => implode(', ', array_keys($result->skipped))]));
         }
+        if ($result->readOnly !== []) {
+            // 1.29: read-only fields of the file, left as the application filled them (keys only).
+            $this->addFlash('warning', $this->trans('portability.import.skipped_read_only', ['%keys%' => implode(', ', $result->readOnly)]));
+        }
 
         return $this->redirectToRoute(InstanceSettingsRoutes::PORTABILITY);
     }

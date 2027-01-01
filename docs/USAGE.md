@@ -6,7 +6,8 @@
   - [Fields](#fields)
   - [Section metadata and order](#section-metadata-and-order)
   - [Extra actions next to the submit button](#extra-actions-next-to-the-submit-button)
-  - [Section notices (warnings)](#section-notices-warnings)
+  - [Read-only fields (1.29)](#read-only-fields-129)
+  - [Section notices](#section-notices)
   - [Provider-dependent fields (visible_when)](#provider-dependent-fields-visible_when)
   - [Colour fields (1.12)](#colour-fields-112)
   - [Field groups and subtabs (1.14)](#field-groups-and-subtabs-114)
@@ -146,13 +147,51 @@ public function getActions(SectionActionContext $context): iterable
 }
 ```
 
-### Section notices (warnings)
+### Read-only fields (1.29)
+
+A value the application fills itself (the workspace name a connection test found) is not something to type:
+
+```php
+yield SettingField::string('workspace', null, 'chat.workspace', 'chat.workspace_help')->withReadOnly('chat.workspace_empty');
+yield SettingField::string('bot_user', null, 'chat.bot_user')->withReadOnly(); // left out while it is empty
+```
+
+- **Page.** Label, value and help are text; there is no input. A boolean reads "Yes" / "No", a choice its translated
+  label. While the field has no value, the row shows the given text (a translation key of the section domain) or, without
+  one, is left out (a subtab holding nothing else too). A stored or default value counts as a value.
+- **Forms never save it**: the section page, an [attached section](#attached-sections-128) and an
+  [embedded section](#embedding-sections-in-a-host-page) ignore a value posted for it, without an error. It never
+  causes a "changed by somebody else" refusal, and `required` does not block the save of the form.
+- **Import and export.** An export leaves it out. An import skips one that a file carries, whatever its value, imports the
+  rest and reports the key (`ImportResult::$readOnly`, a warning in the page and in the command). One that is also
+  `notPortable()` makes the import refuse the file, like any field that is not portable. A restore from a file
+  therefore does not bring the value back: the application fills it again.
+- **Application code still writes it** with `InstanceSettingsInterface::save()`, and so do seeds and the operator's
+  console commands for runtime settings.
+- **Refused** when the field is declared: a secret or an image (the value would be printed in the page). Refused when the
+  section loads: a read-only field that controls another one (`withVisibleWhen()`, `withPresetFrom()`), because the page
+  has no input to follow.
+- Only `label`, `help`, their translation parameters and `row_attr` of `withFormOptions()` apply to the row. It carries
+  `data-nowo-instance-settings-read-only="<field>"`.
+
+### Section notices
 
 Since 1.2.0 a section may implement `SettingsSectionNoticesInterface::getNotices(SectionActionContext $context)` and
 return translation keys of its domain, UiKit `Label`s or `TranslatableMessage`s. The section page renders each one as a
 UiKit `flash_warning` alert (`role="alert"`, `data-testid="instance-settings-notice"`) above the form. Typical use: "the
 selected provider is missing its API key". Notices are rendered in the page: name the fields, **never** echo a stored
 value.
+
+Since 1.29 an item may be a `SettingsNotice`, which gives any of those a tone:
+
+```php
+yield SettingsNotice::success(new Label('chat.notice.connected', 'app', ['%workspace%' => $name]));
+yield SettingsNotice::info('chat.notice.scopes');
+yield 'chat.notice.no_channel'; // a warning, as always
+```
+
+`success` and `info` use the UiKit `flash_success` and `flash_info` slots with `role="status"`; `warning` is the same alert
+as an item without a tone. The tone is a colour, so the text has to say it too.
 
 A section may also implement `SettingsSectionSaveFilterInterface::filterValues(array $values, array $current)` (1.5):
 it rewrites the values of every `save()` (form, API, import) before they are validated, for example to lower-case
@@ -653,6 +692,10 @@ For **secret** fields: a non-empty string replaces the secret, `null` or `''` re
 - The admin form never receives the secret: it only knows whether one is stored ("Saved: ••••. Leave blank to keep it."), a blank field keeps it, the "Remove the saved value" checkbox clears it.
 - A secret can be made **revealable** (1.15, owner decision of 2026-11-13): `SettingField::secret('client_secret', 'oauth.client_secret', revealable: true)` adds an explicit **Reveal** button to that row for a user holding `security.reveal_roles` (`ROLE_DEVELOPER` by default), which fetches the stored value from the reveal endpoint, one field per call, and audits it (`Event\SecretRevealedEvent`: field, actor, time — never the value). It is **off by default, per field**: turn it on for a credential an admin must read elsewhere, never for an encryption or signing key, and read the trade-off in [CONFIGURATION](CONFIGURATION.md#revealing-a-stored-secret-115) before you do. Every other secret stays write-only. With `web_ui.reveal_on_toggle` (1.16) the PasswordToggle eye runs the same reveal, and with `web_ui.reveal_in_input` (1.17) every stored secret is **locked** for every editor: read-only, the eye shows it in the input itself, "Replace the stored value" is needed to type a new one, and the server refuses a value posted without it ([CONFIGURATION](CONFIGURATION.md#locked-stored-secrets-reveal-in-the-input-117)).
 - Exports contain secrets only on request and only **sealed** (`enc:v2:<base64>` of the DoctrineEncrypt ciphertext of the value bound to `<schema>|<section>.<field>`): an instance holding the same key imports them into the same field, any other instance refuses the file (`failed_unseal_secret`) and a value moved to another field is refused (`secret_context_mismatch`). Set `portability.sealed_secrets: false` to keep secrets on the instance.
+
+Since 1.29 the boxes of a secret stay with it: the input, "Remove the stored value", "Replace the stored value" (a locked
+secret, `web_ui.reveal_in_input`) and the expiry date (`expires: true`) are one group, which takes one cell of a form
+laid out in columns. The submitted names do not change. A secret with neither Replace nor an expiry date is drawn as before.
 
 ### Expiring secrets (1.17)
 
@@ -1720,7 +1763,7 @@ portability:
         submit: 'Download'
 ```
 
-Section and field labels use each section's own domain. The secret widget copy ("New value", "Remove the saved value") comes from `NowoDoctrineEncryptBundle`.
+Section and field labels use each section's own domain. The secret widget copy ("New value", "Remove the saved value") comes from `NowoDoctrineEncryptBundle`. The accessible name of the input is the field label followed by "New value".
 
 ## Doctrine schema and migrations
 
