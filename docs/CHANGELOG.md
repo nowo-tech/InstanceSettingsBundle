@@ -50,6 +50,34 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- **Read-only fields (`SettingField::withReadOnly()`).** A value the application fills itself (a workspace name found by a
+  connection test) is shown as text, with its label and help, and no input. While it is empty the row shows a text of the
+  section, or is left out. The section page, attached and embedded sections never save a value posted for it, and it
+  causes neither a required error nor a "changed by somebody else" refusal. An export leaves it out; an import skips it
+  and reports the key (`ImportResult::$readOnly`). Application code still writes it. Refused for secrets and images, and
+  for a field that controls another one ([USAGE.md](USAGE.md#read-only-fields-129)).
+- **Tone of a notice (`SettingsNotice`, `NoticeTone`).** An item of `getNotices()` may be `SettingsNotice::success()`,
+  `info()` or `warning()`. Success and information use their UiKit alerts with `role="status"`. Items without a tone are
+  warnings with the same markup as before, and the `notices` template variable still holds `Label`s only: the tones are in
+  `notice_tones` ([USAGE.md](USAGE.md#section-notices)).
+- Texts `portability.import.skipped_read_only` and `read_only.value.*` in the seven locales.
+
+### Changed
+
+- **"Remove", "Replace" and the expiry date stay with their secret.** They were separate rows, so a form in two columns
+  could put "Replace the stored value" on the next row of the other column. The secret and those rows are now one group and
+  one cell of the form, with and without subtabs, by markup and the bundle stylesheet only. The submitted names, ids and
+  data attributes are the same. A secret without Replace nor an expiry date keeps its row
+  ([UPGRADING.md](UPGRADING.md#unreleased)).
+
+### Fixed
+
+- With `web_ui.section_layout: tabs`, an error of the form itself (an expired token, for example) is shown above the
+  tabs, as the stacked layout does.
+- The accessible name of each secret input includes the label of its field ("Bot token New value").
+
 ### Documentation
 
 - The attached sections example has the `security.area_roles._portability` entry that the build requires

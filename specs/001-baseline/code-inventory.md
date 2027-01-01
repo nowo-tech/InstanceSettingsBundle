@@ -307,10 +307,15 @@ These 115 `src/` files were added by releases after the last review. Each row ma
 | `src/Resources/views/Form/attached_section.html.twig` | Attached sections (1.28) | FR-ATTACH-001 |
 | `src/Section/EnvLocks.php` | Env-locked fields (1.28) | FR-ENVLOCK-001 |
 | `src/Section/SettingsSectionEnvLocksInterface.php` | Env-locked fields (1.28) | FR-ENVLOCK-001 |
+| `src/Form/SettingReadOnlyType.php` | Read-only fields (1.29) | FR-READONLY-001 |
+| `src/Resources/views/Form/read_only.html.twig` | Read-only fields (1.29) | FR-READONLY-001 |
+| `src/Section/NoticeTone.php` | Notice tones (1.29) | FR-NOTICE-001 |
+| `src/Section/SettingsNotice.php` | Notice tones (1.29) | FR-NOTICE-001 |
+| `src/Resources/views/Form/secret_group.html.twig` | Secret groups (1.29) | FR-SECRETGROUP-001 |
 
 ## Totals
 
-- Mapped files: **242** of the 242 files under `src/`, one row each (re-audited 2026-12-30).
+- Mapped files: **247** of the 247 files under `src/`, one row each (re-audited 2026-12-31).
 - [006](../006-change-set/spec.md) (1.25, change set): `SettingsChanges` added; `SettingsChangedEvent`, `InstanceSettings` and `RuntimeSettingAdminGuard` changed.
 - FR-RS-001..005 (1.20, runtime settings): source, writer, section version tokens, admin guard, ports binding; see the linked docs.
 - Re-audit: run the audit command and compare with this table on every PR that adds, moves or removes a file under `src/`.

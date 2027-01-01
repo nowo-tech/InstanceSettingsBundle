@@ -18,6 +18,7 @@ use Nowo\InstanceSettingsBundle\Expiry\ExpiryDate;
 use Nowo\InstanceSettingsBundle\File\StoredSettingFile;
 use Nowo\InstanceSettingsBundle\Form\SettingImageCrop;
 use Nowo\InstanceSettingsBundle\Form\SettingImageType;
+use Nowo\InstanceSettingsBundle\Form\SettingReadOnlyType;
 use Nowo\InstanceSettingsBundle\Form\SettingsSectionType;
 use Nowo\InstanceSettingsBundle\NowoInstanceSettingsBundle;
 use Nowo\InstanceSettingsBundle\Routing\InstanceSettingsRoutes;
@@ -73,6 +74,7 @@ use function abs;
 use function array_keys;
 use function array_push;
 use function array_unshift;
+use function count;
 use function explode;
 use function http_build_query;
 use function implode;
@@ -276,7 +278,7 @@ final readonly class SettingsSectionEmbedder
 
         $data = $this->settings->getSection($section);
         foreach ($fields as $name => $field) {
-            if ($field->type === SettingType::Color && !$this->settings->isOverridden($section . '.' . $name)) {
+            if ($field->type === SettingType::Color && !$field->readOnly && !$this->settings->isOverridden($section . '.' . $name)) {
                 // 1.12 (audit LM-M1): an unstored colour is empty in the form (= follow the preset), never its default:
                 // a stored colour equal to the default stays stored on an untouched re-submit.
                 $data[$name] = null;
@@ -331,7 +333,7 @@ final readonly class SettingsSectionEmbedder
         }
         $form->handleRequest($request);
         // 1.14: the field groups as subtabs (one form: hidden panels still submit their fields); [] = stacked.
-        $groups         = ($options->sectionLayout ?? $this->sectionLayout) === SectionLayout::Tabs ? SectionGroups::resolve($definition, $fields) : [];
+        $groups         = ($options->sectionLayout ?? $this->sectionLayout) === SectionLayout::Tabs ? $this->shownGroups(SectionGroups::resolve($definition, $fields), $fields, $data) : [];
         $groupParameter = $options->groupParameter ?? $this->groupParameter;
         $requestedGroup = $this->requestedGroup($request, $groups, $groupParameter);
 
@@ -380,7 +382,11 @@ final readonly class SettingsSectionEmbedder
 
         $context = new SectionActionContext($section, $request, $this->guard->user());
         $actions = $definition instanceof SettingsSectionActionsInterface ? $definition->getActions($context) : [];
-        $notices = $definition instanceof SettingsSectionNoticesInterface ? $this->pages->notices($definition->getNotices($context), $definition->getTranslationDomain()) : [];
+        $given   = [];
+        foreach ($definition instanceof SettingsSectionNoticesInterface ? $definition->getNotices($context) : [] as $notice) {
+            $given[] = $notice;
+        }
+        $notices = $this->pages->notices($given, $definition->getTranslationDomain());
         if ($this->hiddenSecretsNotice && $hiddenSecrets === HiddenSecrets::Drop && $this->hasHiddenSecrets($fields)) {
             // 1.9 (Beacon spec 222): say that a secret typed for a provider that is not selected is not saved.
             $notices[] = new Label(self::HIDDEN_SECRETS_NOTICE, NowoInstanceSettingsBundle::TRANSLATION_DOMAIN);
@@ -416,9 +422,11 @@ final readonly class SettingsSectionEmbedder
         }
 
         $content = $this->twig->render($template, [
-            'page'           => $page,
-            'section'        => $section,
-            'notices'        => $notices,
+            'page'    => $page,
+            'section' => $section,
+            'notices' => $notices,
+            // 1.29: the tone of each notice by position; the bundle's own notices, added after the section's, are warnings.
+            'notice_tones'   => SettingsPageFactory::noticeTones($given),
             'image_previews' => $previews,
             // 1.8: an image field with the crop step: the page loads UiKit's image-crop script.
             'image_crop' => SettingImageCrop::inForm($form),
@@ -439,6 +447,10 @@ final readonly class SettingsSectionEmbedder
             // 1.17: locked secret rows on the page: the reveal script is loaded for them even without a reveal control.
             'secret_lock'    => $locked !== [],
             'section_groups' => $groups === [] ? null : SectionGroupTabs::build($section, $groups, $definition->getTranslationDomain(), $formView, $requestedGroup, $groupParameter),
+            // 1.29: a secret with a Replace box or an expiry date: drawn with those rows as one group.
+            'secret_groups' => SettingsPageFactory::hasSecretGroups($formView),
+            // 1.29: a field shown as text: the page loads the bundle stylesheet.
+            'read_only_rows' => SettingsPageFactory::hasReadOnlyRows($formView),
             // 1.18: the Test buttons (null = no tester, or the user may not test: the page is unchanged).
             'section_test' => $this->sectionTest($section, $definition->getTranslationDomain()),
         ] + ($options instanceof SectionEmbedOptions ? ['embedded' => true] : []) + $extra);
@@ -694,7 +706,8 @@ final readonly class SettingsSectionEmbedder
         $data   = (array) $form->getData();
         $values = [];
         foreach ($fields as $name => $field) {
-            if (in_array($name, $envLocked, true)) {
+            if ($field->readOnly || in_array($name, $envLocked, true)) {
+                // 1.29: a read-only field is never saved from a form, whatever was posted for it.
                 continue;
             }
             if (!$field->isVisibleFor($data) && (!$field->secret || $hiddenSecrets !== HiddenSecrets::KeepTyped)) {
@@ -832,6 +845,32 @@ final readonly class SettingsSectionEmbedder
         }
 
         return $notices;
+    }
+
+    /**
+     * The groups that have a row to show (1.29): a group holding only read-only fields that are left out while empty gets
+     * no subtab; [] when fewer than two are left, as in {@see SectionGroups::resolve()}.
+     *
+     * @param list<SettingsGroup> $groups
+     * @param array<string, SettingField> $fields
+     * @param array<string, mixed> $data effective values shown by the form
+     *
+     * @return list<SettingsGroup>
+     */
+    private function shownGroups(array $groups, array $fields, array $data): array
+    {
+        $shown = [];
+        foreach ($groups as $group) {
+            foreach ($group->fields as $name) {
+                if (!SettingReadOnlyType::isLeftOut($fields[$name], $data[$name] ?? null)) {
+                    $shown[] = $group;
+
+                    break;
+                }
+            }
+        }
+
+        return count($shown) < 2 ? [] : $shown;
     }
 
     /**

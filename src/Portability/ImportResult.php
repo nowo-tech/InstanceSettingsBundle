@@ -14,11 +14,14 @@ final readonly class ImportResult
      * @param bool $dryRun nothing was written
      * @param array<string, string> $skipped 1.28: `section.field` => source name of every env-locked field the file
      *                                       carried, left as the environment sets it (never a value)
+     * @param list<string> $readOnly 1.29: `section.field` of every read-only field the file carried, left as the
+     *                               application filled it (never a value)
      */
     public function __construct(
         public array $changes,
         public bool $dryRun = false,
         public array $skipped = [],
+        public array $readOnly = [],
     ) {
     }
 

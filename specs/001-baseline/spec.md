@@ -166,6 +166,12 @@ One line per requirement used by [`code-inventory.md`](code-inventory.md) whose 
 - **FR-ATTACH-001**: `attached_sections` renders and saves another section inside its host section's page, all in one unit of work (`MultiSectionSettingsWriterInterface::saveAll()`, `SectionSave`, `InvalidSectionValuesException`), each section keeping its own access check, lock, validation and audit.
 - **FR-ENVLOCK-001**: `SettingsSectionEnvLocksInterface::getEnvLocks()` locks a plain field while its environment source is set: that value is read, the form row is read-only and a different value is refused.
 
+### Read-only fields, notice tones and secret groups (1.29)
+
+- **FR-READONLY-001**: `SettingField::withReadOnly()` shows a plain field as text (a given text, or no row, while it is empty); no form and no import saves it, an export leaves it out, application code still writes it. Refused for secrets, images and controlling fields.
+- **FR-NOTICE-001**: an item of `getNotices()` may be a `SettingsNotice` with a `NoticeTone`; items without one are warnings.
+- **FR-SECRETGROUP-001**: a secret is drawn with its Replace box and expiry date as one named group; the input of every secret is named by its field label.
+
 ## Success Criteria
 
 - **SC-001**: PHPUnit green on PHP 8.2–8.5 × Symfony 7.4 / 8.1 with 100% statement and element coverage of `src/` (`composer test-coverage-100`).

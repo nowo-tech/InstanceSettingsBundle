@@ -188,3 +188,56 @@
 .nowo-instance-settings-test__buttons [hidden] {
     display: none !important;
 }
+
+/* 1.29: a secret and its companion rows (Remove, Replace, expiry date) are one cell of the form (Form/secret_group.html.twig). */
+.nowo-instance-settings-secret {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+    min-inline-size: 0;
+}
+
+/* A finger-sized target for the Remove and Replace boxes on phones and touch screens. */
+@media (max-width: 40rem), (pointer: coarse) {
+    .nowo-instance-settings-secret label:has(> input[type='checkbox']) {
+        min-block-size: 2.75rem;
+    }
+}
+
+/* 1.29: a read-only field: label, value and help as text (Form/read_only.html.twig). */
+.nowo-instance-settings-read-only {
+    min-inline-size: 0;
+}
+
+.nowo-instance-settings-read-only__label {
+    display: block;
+    margin-block-end: var(--nowo-ui-form-label-gap, 0.5rem);
+}
+
+.nowo-instance-settings-read-only__value {
+    margin: 0;
+    font-weight: 600;
+    overflow-wrap: anywhere;
+    white-space: pre-line;
+}
+
+.nowo-instance-settings-read-only__value--empty {
+    color: var(--nowo-ui-muted, #5c636a);
+    font-weight: inherit;
+}
+
+/* Bootstrap's form theme gives every row a margin (`mb-3`): inside the group the gap is the only space, */
+.nowo-instance-settings-secret > .mb-3:not(:last-child) {
+    margin-block-end: 0 !important;
+}
+
+/* and a read-only row, which has no framework class, keeps the same distance from the next row. */
+:where(form, [data-nowo-instance-settings-group-panel]):has(> .mb-3) > .nowo-instance-settings-read-only {
+    margin-block-end: 1rem;
+}
+
+/* visible_when hides a whole row, whatever its display. */
+.nowo-instance-settings-secret[hidden],
+.nowo-instance-settings-read-only[hidden] {
+    display: none !important;
+}

@@ -136,6 +136,27 @@ final class SectionSubtabsTest extends KernelTestCase
         self::assertCount(2, $crawler->filter('[data-testid="instance-settings-group-errors"]'), 'tab and legend of the identity group');
     }
 
+    /**
+     * 1.29: an error of the form itself (an expired token) is shown above the tabs and describes the form.
+     */
+    public function testAnErrorOfTheFormItselfIsShownAboveTheTabs(): void
+    {
+        $kernel  = $this->brandKernel('tabs');
+        $admin   = $this->client($kernel);
+        $crawler = $admin->request('GET', self::BRAND_URL);
+        self::assertCount(0, $crawler->filter('[data-nowo-ui-region="form-errors"]'));
+        self::assertNull($crawler->filter('form[name="settings_section"]')->attr('aria-describedby'));
+
+        $crawler = $admin->submit($crawler->filter('form[name="settings_section"]')->form(), ['settings_section[_token]' => 'expired', 'settings_section[name]' => 'Other']);
+        self::assertSame(422, $admin->getResponse()->getStatusCode());
+        self::assertSame('Acme', $this->settings($kernel)->getString('brand.name'), 'nothing saved');
+        $errors = $crawler->filter('form[name="settings_section"] > [data-nowo-ui-region="form-errors"]');
+        self::assertCount(1, $errors);
+        self::assertSame('alert', $errors->attr('role'));
+        self::assertStringContainsString('CSRF token is invalid', $errors->text());
+        self::assertSame($errors->attr('id'), $crawler->filter('form[name="settings_section"]')->attr('aria-describedby'));
+    }
+
     public function testTheAppearanceSectionHasItsFourGroups(): void
     {
         $admin   = $this->client($this->brandKernel('tabs'));

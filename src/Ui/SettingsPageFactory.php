@@ -5,9 +5,12 @@ declare(strict_types=1);
 namespace Nowo\InstanceSettingsBundle\Ui;
 
 use Nowo\InstanceSettingsBundle\Form\SettingColorType;
+use Nowo\InstanceSettingsBundle\Form\SettingReadOnlyType;
 use Nowo\InstanceSettingsBundle\Form\SettingsSectionType;
 use Nowo\InstanceSettingsBundle\Form\ThemeCardsType;
 use Nowo\InstanceSettingsBundle\Routing\InstanceSettingsRoutes;
+use Nowo\InstanceSettingsBundle\Section\NoticeTone;
+use Nowo\InstanceSettingsBundle\Section\SettingsNotice;
 use Nowo\InstanceSettingsBundle\Section\SettingsSectionInterface;
 use Nowo\UiKitBundle\Form\VisibleWhen;
 use Nowo\UiKitBundle\View\Action;
@@ -152,7 +155,8 @@ final readonly class SettingsPageFactory
     /**
      * Form themes of a section form (1.28: the attached-section fieldset theme when the form has an attached section):
      * the theme-card picker's theme when a row uses {@see ThemeCardsType} (1.6), the
-     * colour input's theme when a row uses {@see SettingColorType} (1.12); nothing otherwise (pages without such a row
+     * colour input's theme when a row uses {@see SettingColorType} (1.12), the read-only row's theme when a row uses
+     * {@see SettingReadOnlyType} (1.29); nothing otherwise (pages without such a row
      * render unchanged).
      *
      * @return list<string>
@@ -165,6 +169,9 @@ final readonly class SettingsPageFactory
                 $themes[] = $theme;
             }
         }
+        if (self::hasReadOnlyRows($form)) {
+            $themes[] = SettingReadOnlyType::FORM_THEME;
+        }
 
         return $themes;
     }
@@ -175,6 +182,34 @@ final readonly class SettingsPageFactory
     public static function hasColorRows(FormView $form): bool
     {
         return self::hasRowOf($form, SettingColorType::BLOCK_PREFIX);
+    }
+
+    /**
+     * Whether the form has a read-only field (1.29), in the section itself or in an attached section's fieldset.
+     */
+    public static function hasReadOnlyRows(FormView $form): bool
+    {
+        if (self::hasRowOf($form, SettingReadOnlyType::BLOCK_PREFIX)) {
+            return true;
+        }
+        foreach ($form->children as $child) {
+            if (isset($child->vars['row_attr'][SettingsSectionType::ATTACHED_ATTRIBUTE]) && self::hasRowOf($child, SettingReadOnlyType::BLOCK_PREFIX)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * Whether the form has a secret with a Replace box or an expiry date (1.29): the section template then draws the
+     * secret and those rows as one group ({@see SettingsSectionType::SECRET_GROUP_FORM_THEME}). Not one of
+     * {@see self::formThemes()}: a host template that draws the rows one by one would find the companion rows already
+     * rendered.
+     */
+    public static function hasSecretGroups(FormView $form): bool
+    {
+        return self::hasRowOf($form, SettingsSectionType::SECRET_GROUP_BLOCK_PREFIX);
     }
 
     /**
@@ -279,9 +314,11 @@ final readonly class SettingsPageFactory
     }
 
     /**
-     * UiKit labels of the notices of a section ({@see SettingsSectionNoticesInterface}), in the section domain.
+     * UiKit labels of the notices of a section ({@see SettingsSectionNoticesInterface}), in the section domain. A
+     * {@see SettingsNotice} (1.29) gives its text; its tone comes from {@see self::noticeTones()}, so a host template that
+     * loops over the notices always gets labels.
      *
-     * @param iterable<Label|string|TranslatableMessage> $notices
+     * @param iterable<Label|SettingsNotice|string|TranslatableMessage> $notices
      *
      * @return list<Label>
      */
@@ -289,10 +326,28 @@ final readonly class SettingsPageFactory
     {
         $labels = [];
         foreach ($notices as $notice) {
-            $labels[] = $this->label($notice, $domain);
+            $labels[] = $this->label($notice instanceof SettingsNotice ? $notice->text : $notice, $domain);
         }
 
         return $labels;
+    }
+
+    /**
+     * Tones of the notices of a section (1.29), in the order of {@see self::notices()}: `warning` unless the notice is a
+     * {@see SettingsNotice} that says otherwise.
+     *
+     * @param iterable<Label|SettingsNotice|string|TranslatableMessage> $notices
+     *
+     * @return list<string> {@see NoticeTone} values
+     */
+    public static function noticeTones(iterable $notices): array
+    {
+        $tones = [];
+        foreach ($notices as $notice) {
+            $tones[] = ($notice instanceof SettingsNotice ? $notice->tone : NoticeTone::Warning)->value;
+        }
+
+        return $tones;
     }
 
     /**

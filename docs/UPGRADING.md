@@ -66,6 +66,31 @@
 
 ## Unreleased
 
+Nothing to do for most host applications. Check these points if you customised the section page:
+
+- **Rows of a secret.** A secret with a Replace box or an expiry date is now wrapped with those rows in
+  `<div class="nowo-instance-settings-secret" data-nowo-instance-settings-secret="<field>">`. A stylesheet or a test that
+  expects the Replace row as a direct child of the form must look inside that group. The class of the secret's
+  `row_attr` is now on the group.
+- **Own section template.** A template that extends the bundle's `settings/section.html.twig` and keeps its
+  `nowo_ui_settings_section` block gets everything. One that draws the form or the notices itself works as before: the rows
+  stay separate and every notice is drawn as it draws them. To adopt the group and the tones, see
+  [TEMPLATES.md](TEMPLATES.md).
+- **Own `section_form` partial.** If you replaced UiKit's `section_form` partial, its loop must skip rendered children
+  (`{% if not child.rendered %}`, as UiKit's does). Otherwise a page with a grouped secret fails with "has already been
+  rendered".
+- **Name of the secret inputs.** Each input has `aria-labelledby` with its field label and "New value", and both labels
+  have an `id`. A test that compares the whole markup, or finds an input by the exact name "New value", needs a change.
+  In a browser test, `getByLabel('Bot token')` now finds both the group and the input of a grouped secret.
+- **Own subtabs template.** An override of `settings/_section_form_tabs.html.twig` must print the errors of the form itself
+  (`form_errors(form)`) above the tabs, as the bundle's now does.
+- **Code that calls `getNotices()` of another bundle's section.** It can now receive a `SettingsNotice`: a closure typed
+  `Label|string|TranslatableMessage` must accept it too (its `text` holds one of those).
+- **Published assets.** The bundle stylesheet changed: run `php bin/console assets:install`.
+
+Opt in, section by section: [read-only fields](USAGE.md#read-only-fields-129) and
+[tones of the notices](USAGE.md#section-notices).
+
 ## To 1.28.0
 
 From **1.27.0**:

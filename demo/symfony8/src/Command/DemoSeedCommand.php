@@ -43,6 +43,12 @@ final class DemoSeedCommand extends Command
                 'sender'     => 'ACME',
                 'account_id' => 'AC-DEMO-ACCOUNT',
             ]),
+            // The workspace is read-only in the admin page: application code (a connection test) writes it.
+            ...$this->settings->save('chat', [
+                'workspace'      => 'Acme Ops',
+                'bot_token'      => 'REDACTED-DEMO-BOT-TOKEN',
+                'signing_secret' => 'REDACTED-DEMO-SIGNING-SECRET',
+            ]),
         ];
 
         $output->writeln(sprintf('Demo instance settings seeded (%d value(s) changed).', count($changed)));

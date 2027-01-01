@@ -52,6 +52,14 @@ final readonly class EmbedHostController
         return $this->embedder->handle($request, 'grouped', SectionEmbedOptions::routes(['grouped' => 'host_grouped_tab'], ['tab' => 'basics'])->withSectionLayout('tabs')->withGroupParameter('tab'));
     }
 
+    /**
+     * 1.29: a section with read-only fields.
+     */
+    public function connected(Request $request): Response
+    {
+        return $this->embedder->handle($request, 'connected', SectionEmbedOptions::routes(['connected' => 'host_connected']));
+    }
+
     public function look(Request $request): Response
     {
         return $this->embedder->handle($request, 'look', SectionEmbedOptions::routes(['look' => 'host_look']));

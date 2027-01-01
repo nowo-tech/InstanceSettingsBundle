@@ -44,3 +44,17 @@ sms:
   account_id: Account id
   auth_token: Auth token
   bridge_url: Bridge base URL
+chat:
+  label: Chat
+  intro: Chat workspace the application posts to.
+  workspace: Connected workspace
+  workspace_help: Filled in by the connection test.
+  workspace_empty: Not connected yet
+  bot_user: Bot user
+  channel: Default channel
+  bot_token: Bot token
+  signing_secret: Signing secret
+  notice:
+    connected: The application is connected to the workspace.
+    scopes: The bot only needs permission to post messages.
+    channel: Choose a default channel, or messages without one are not sent.

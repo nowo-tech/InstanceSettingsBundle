@@ -5,7 +5,9 @@
   REQ-TWIG-003 child loop and the submit button) and the section's extra actions). Also: section (current name).
   Without any section, SettingsPageFactory::empty() (header only).
   Optional (1.2): notices (list of UiKit Labels from SettingsPageFactory::notices(), the section's
-  SettingsSectionNoticesInterface warnings), rendered as UiKit `flash_warning` alerts above the current section form.
+  SettingsSectionNoticesInterface), rendered as UiKit alerts above the current section form. notice_tones (1.29, list of
+  success / info / warning by position; a notice without one is a warning) picks the UiKit slot (`flash_success`,
+  `flash_info`, `flash_warning`) and the role: `alert` for a warning, `status` for the others.
   Optional (1.5): image_previews (list of Ui\ImagePreview), still passed for host templates; since 1.12 the bundle
   template does not render it: each image field shows its stored image in its own UiKit image input box.
   Optional (1.12): image_input (true when the form has an image field in UiKit's image input box; 1.13: false when
@@ -30,15 +32,18 @@
   Optional (1.25.1): visible_when (map from SettingsPageFactory::visibleWhenContainer(): `data-controller="visible-when"`,
   empty without a provider-dependent row): the block wraps the section content in a div carrying it, inside
   `#nowo-ui-settings-<id>`, so a host embedding only that section keeps the toggles; the page root carries none.
+  Optional (1.29): secret_groups (true when a secret of the form has a Replace box or an expiry date): adds
+  Form/secret_group.html.twig to the form themes, so the secret and those rows are one cell of the form layout.
+  Optional (1.29): read_only_rows (true when the form shows a read-only field as text): loads the bundle stylesheet.
   Data block: nowo_ui_settings_section (`section` in context).
 #}
 {% extends '@NowoUiKit/page/settings.html.twig' %}
 
 {% block nowo_ui_settings_section %}
     {% if visible_when|default([]) is not empty %}<div data-testid="instance-settings-visible-when"{{ nowo_ui_html_attrs(visible_when) }}>{% endif %}{% if section.form %}
-        {% for notice in notices|default([]) %}
-            <div class="{{ nowo_ui_class('flash_warning', page.bundle) }}" role="alert" data-testid="instance-settings-notice">{{ notice|nowo_ui_trans }}</div>
+        {% for notice in notices|default([]) %}{% set _tone = notice_tones[loop.index0]|default('warning') %}
+            <div class="{{ nowo_ui_class('flash_' ~ _tone, page.bundle) }}" role="{{ _tone == 'warning' ? 'alert' : 'status' }}" data-testid="instance-settings-notice">{{ notice|nowo_ui_trans }}</div>
         {% endfor %}
     {% endif %}
-    {% if image_input|default(false) or image_crop|default(false) %}{{ include(nowo_ui_partial('scripts', page.bundle), {script_names: (image_input|default(false) ? ['image-input'] : [])|merge(image_crop|default(false) ? ['image-crop'] : [])}) }}{% endif %}{% if color_picker|default(false) %}{{ include('@NowoInstanceSettingsBundle/settings/_color_assets.html.twig') }}{% elseif image_input|default(false) or secret_reveal|default(null) or section_test|default(null) %}{{ include('@NowoInstanceSettingsBundle/settings/_styles.html.twig') }}{% endif %}{% if secret_reveal|default(null) and section.form %}{{ include('@NowoInstanceSettingsBundle/settings/_secret_reveal.html.twig', {bundle: page.bundle, secret_reveal: secret_reveal}, false) }}{% elseif secret_lock|default(false) and section.form %}{{ include('@NowoInstanceSettingsBundle/settings/_secret_lock.html.twig', {}, false) }}{% endif %}{% if section_test|default(null) and section.form %}{{ include('@NowoInstanceSettingsBundle/settings/_section_test.html.twig', {bundle: page.bundle, section_test: section_test}, false) }}{% endif %}{% if section_groups|default(null) and section.form %}{{ include('@NowoInstanceSettingsBundle/settings/_section_form_tabs.html.twig', {form: section.form, groups: section_groups, submit_label: section.submitLabel, actions: section.actions, bundle: page.bundle, nowo_ui_page_type: 'settings'}, false) }}{% else %}{{ parent() }}{% endif %}{% if visible_when|default([]) is not empty %}</div>{% endif %}{{ '' }}
+    {% if section.form and secret_groups|default(false) %}{% form_theme section.form with section.formThemes|merge(['@NowoInstanceSettingsBundle/Form/secret_group.html.twig']) %}{% endif %}{% if image_input|default(false) or image_crop|default(false) %}{{ include(nowo_ui_partial('scripts', page.bundle), {script_names: (image_input|default(false) ? ['image-input'] : [])|merge(image_crop|default(false) ? ['image-crop'] : [])}) }}{% endif %}{% if color_picker|default(false) %}{{ include('@NowoInstanceSettingsBundle/settings/_color_assets.html.twig') }}{% elseif image_input|default(false) or secret_reveal|default(null) or section_test|default(null) or secret_groups|default(false) or read_only_rows|default(false) %}{{ include('@NowoInstanceSettingsBundle/settings/_styles.html.twig') }}{% endif %}{% if secret_reveal|default(null) and section.form %}{{ include('@NowoInstanceSettingsBundle/settings/_secret_reveal.html.twig', {bundle: page.bundle, secret_reveal: secret_reveal}, false) }}{% elseif secret_lock|default(false) and section.form %}{{ include('@NowoInstanceSettingsBundle/settings/_secret_lock.html.twig', {}, false) }}{% endif %}{% if section_test|default(null) and section.form %}{{ include('@NowoInstanceSettingsBundle/settings/_section_test.html.twig', {bundle: page.bundle, section_test: section_test}, false) }}{% endif %}{% if section_groups|default(null) and section.form %}{{ include('@NowoInstanceSettingsBundle/settings/_section_form_tabs.html.twig', {form: section.form, groups: section_groups, submit_label: section.submitLabel, actions: section.actions, bundle: page.bundle, nowo_ui_page_type: 'settings'}, false) }}{% else %}{{ parent() }}{% endif %}{% if visible_when|default([]) is not empty %}</div>{% endif %}{{ '' }}
 {% endblock %}

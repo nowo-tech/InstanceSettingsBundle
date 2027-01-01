@@ -36,6 +36,7 @@ portability:
     done: 'Configuración importada: %count% valor(es) cambiado(s).'
     dry_run_ok: 'Archivo válido: se aplicarían %count% valor(es). No se ha escrito nada.'
     skipped_locked: 'No importados, los fija el entorno del servidor: %keys%.'
+    skipped_read_only: 'No importados, los rellena la aplicación: %keys%.'
   error:
     missing_file: Elige un archivo JSON.
     too_large: El archivo es demasiado grande.
@@ -213,3 +214,7 @@ test:
     redacted: 'Los detalles se han ocultado porque coincidían con un secreto guardado.'
 env_lock:
   help: "Lo define %source% en el entorno del servidor: cámbialo allí. No se puede editar aquí."
+read_only:
+  value:
+    checked: "Sí"
+    unchecked: "No"

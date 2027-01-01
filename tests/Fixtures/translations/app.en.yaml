@@ -78,3 +78,27 @@ slack_import:
   distributed: Distributed app
   enabled: Import enabled
   batch_size: Batch size
+connected:
+  label: Connected app
+  channel: Default channel
+  workspace: Connected workspace
+  workspace_help: Filled in by the connection test.
+  team: Team
+  team_empty: Not connected yet
+  plan: Plan
+  plan_free: Free plan
+  plan_paid: Paid plan
+  verified: Verified
+  accent: Accent colour
+  bot_token: Bot token
+  signing_key: Signing key
+  notice_plain: Something is missing.
+  notice_done: 'Connected to %name%.'
+  notice_info: Good to know.
+  notice_warning: Look at this.
+  group:
+    general: General
+    keys: Keys
+    state: State
+slack_state:
+  label: Slack state

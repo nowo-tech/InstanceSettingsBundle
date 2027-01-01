@@ -89,6 +89,26 @@ The default expiry notifier (`expiring_secrets.notify`) renders `expiry/notice.h
 `templates/bundles/NowoInstanceSettingsBundle/expiry/` or point `notify.mail_template` at your own pair; never add a
 secret. Self-contained HTML with inline styles (no UiKit page shell: mail clients do not load it).
 
+## Notices, read-only rows and secret groups (1.29)
+
+`settings/section.html.twig` also receives:
+
+- `notice_tones` (list of `success`, `info` or `warning`): the tone of each item of `notices`, by position. `notices` still
+  holds UiKit `Label`s only, so a loop that calls `nowo_ui_trans` on each item is unaffected. An index without a tone is
+  a warning (the notices the bundle adds itself): `notice_tones[loop.index0]|default('warning')`.
+- `secret_groups` (bool): a secret of the form has a Replace box or an expiry date. The template then adds
+  `@NowoInstanceSettingsBundle/Form/secret_group.html.twig` to the form themes, so the secret and those rows are one
+  group. A template that draws the form itself can do the same with `form_theme`, if its loop skips the children that are
+  already rendered (`{% if not child.rendered %}`): the group renders `<field>:replace` and `<field>:expires_on` with the
+  secret.
+- `read_only_rows` (bool): the form has a read-only field. With this one or `secret_groups` the page needs the bundle
+  stylesheet (`settings/_styles.html.twig`).
+
+The three names are reserved: a value given with `SectionEmbedOptions::withContext()` under one of them is ignored.
+
+`Form/read_only.html.twig` draws a read-only field and is added to the page's form themes automatically. A host form theme
+that replaces them all shows a disabled text input instead; its value is not saved either.
+
 ## Bundle partials and assets
 
 None: the pages use UiKit partials only (tabs, card, section form, flashes) and add no CSS / JS (no

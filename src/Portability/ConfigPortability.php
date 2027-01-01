@@ -64,6 +64,9 @@ use function strval;
  * - Import: all-or-nothing. The whole payload is validated first (schema, version, known sections / fields,
  *   portable fields only, value types and constraints, sealed secrets that decrypt with this instance key,
  *   credential-shaped keys refused in provider data, provider validation), then applied in one transaction.
+ * - Read-only fields (1.29, {@see SettingField::withReadOnly()}): the application fills them, so an export leaves them out
+ *   and an import skips one a file carries ({@see ImportResult::$readOnly}), whatever its value: an import is a way in
+ *   for people, not for the application.
  * - Expiring secrets (1.17, envelope version 3): `secret_expiry` carries the expiry dates of the exported expiring
  *   secrets that hold a secret, in clear (never the secret). On import a date is applied only with its own secret,
  *   sealed in the same file (audit L2); any other date is skipped, never attached to the secret the target stores.
@@ -192,7 +195,8 @@ final readonly class ConfigPortability
             // 1.28 (audit ZRU-L2): an env-locked field is left out (its value is the environment's, not the store's).
             $locked = EnvLocks::sources($this->registry->get($section), $this->registry->fields($section));
             foreach ($this->registry->fields($section) as $name => $field) {
-                if (!$field->portable || array_key_exists($name, $locked)) {
+                // 1.29: neither is a read-only field (the application fills it for this instance).
+                if (!$field->portable || $field->readOnly || array_key_exists($name, $locked)) {
                     continue;
                 }
                 if ($field->type === SettingType::Image) {
@@ -288,7 +292,8 @@ final readonly class ConfigPortability
         }
 
         $images   = [];
-        $settings = $this->validateSettings($payload['settings'] ?? [], $images);
+        $readOnly = [];
+        $settings = $this->validateSettings($payload['settings'] ?? [], $images, $readOnly);
         foreach ($this->validateFiles($payload['files'] ?? [], $images) as $section => $values) {
             $settings[$section] = ($settings[$section] ?? []) + $values;
         }
@@ -298,8 +303,8 @@ final readonly class ConfigPortability
         $expiry    = $this->validateSecretExpiry($payload['secret_expiry'] ?? []);
 
         if ($settings === [] && $secrets === [] && $providers === [] && $expiry === []) {
-            if ($skipped !== []) {
-                return new ImportResult([], $dryRun, $skipped);
+            if ($skipped !== [] || $readOnly !== []) {
+                return new ImportResult([], $dryRun, $skipped, $readOnly);
             }
 
             throw new PortabilityException('empty_payload');
@@ -327,7 +332,7 @@ final readonly class ConfigPortability
                 $changes[$name] = array_keys($data);
             }
 
-            return new ImportResult($changes, true, $skipped);
+            return new ImportResult($changes, true, $skipped, $readOnly);
         }
 
         // @igor-ignore - The closure runs synchronously inside the transaction and is not stored by the repository.
@@ -353,7 +358,7 @@ final readonly class ConfigPortability
             return $changes;
         });
 
-        $result = new ImportResult($changes, false, $skipped);
+        $result = new ImportResult($changes, false, $skipped, $readOnly);
         // 1.19 (audit QQ-L-2): the audit line follows the outermost commit (never for an import a host transaction rolls back).
         $logger  = $this->logger;
         $context = ['bundle' => 'NowoInstanceSettingsBundle', 'changed' => implode(',', $result->changedKeys())];
@@ -419,10 +424,11 @@ final readonly class ConfigPortability
     /**
      * @param array<string, array<string, mixed>> $images collects the image fields: section => field => `isf:`
      *                                                    reference (or null = remove)
+     * @param list<string> $readOnly collects the read-only fields of the file (`section.field`, 1.29), left out unread
      *
      * @return array<string, array<string, mixed>> section => field => normalized value
      */
-    private function validateSettings(mixed $settings, array &$images): array
+    private function validateSettings(mixed $settings, array &$images, array &$readOnly): array
     {
         if (!is_array($settings)) {
             throw new PortabilityException('invalid_settings');
@@ -450,6 +456,11 @@ final readonly class ConfigPortability
                 }
                 if (!$field->portable) {
                     throw new PortabilityException('not_portable:' . $key);
+                }
+                if ($field->readOnly) {
+                    $readOnly[] = $key;
+
+                    continue;
                 }
                 if ($field->type === SettingType::Image) {
                     if ($value !== null && InstanceSettings::imageHash($value) === null) {

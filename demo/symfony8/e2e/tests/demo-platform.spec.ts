@@ -101,7 +101,7 @@ function demoPlatformRules(): string[] {
 }
 
 
-const PAGES: PageEntry[] = ['/', '/admin/settings/sections/site', '/admin/settings/sections/mailer', '/admin/settings/sections/sms', '/admin/settings/portability'];
+const PAGES: PageEntry[] = ['/', '/admin/settings/sections/site', '/admin/settings/sections/mailer', '/admin/settings/sections/sms', '/admin/settings/sections/chat', '/admin/settings/portability'];
 
 const BUNDLE_OWNED: Array<{ path: RegExp; rule: RegExp }> = [
   // Bundle-owned (colour field of the settings scaffold): the swatch is under 44 px on touch and its border under 3:1.

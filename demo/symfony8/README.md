@@ -4,6 +4,8 @@ Symfony 8.1 application on FrankenPHP (worker mode by default) and MySQL showing
 
 - three host sections (`App\Settings\SiteSettingsSection`, `MailerSettingsSection`, `SmsSettingsSection`) — the same
   extension point a mailer or SMS bundle uses;
+- a chat section (`/admin/settings/sections/chat`) with a read-only field the application fills, a notice of each tone and
+  secrets whose Remove, Replace and expiry date rows stay under their input;
 - secrets (mailer DSN, SMS auth token) encrypted at rest with DoctrineEncryptBundle (Halite key in `var/secrets`);
 - the UiKit admin pages under `/admin/settings` and the import / export page;
 - the home page reading the values on every request.

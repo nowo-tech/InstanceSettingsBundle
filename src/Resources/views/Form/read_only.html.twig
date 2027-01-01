@@ -1,0 +1,19 @@
+{#
+  Read-only field (1.29, SettingField::withReadOnly()): the row of Form\SettingReadOnlyType (block prefix
+  `nowo_instance_settings_read_only`). Added to a section form's themes by SettingsPageFactory only when the form has such
+  a row (other pages render unchanged). Label, value and help as text, in a group named by the label: no input, so nothing to submit. The row carries the
+  row attributes (visible_when, group, env-lock, `data-nowo-instance-settings-read-only="<field>"`).
+  Nothing is printed while the field is empty and declares no empty text. No script, no style attribute.
+#}
+{%- block nowo_instance_settings_read_only_row -%}
+    {%- if read_only_text is not null -%}
+    <div class="{{ ('nowo-instance-settings-read-only nowo-ui-form-row ' ~ row_attr.class|default(''))|trim }}"{% if label is not same as(false) %} role="group" aria-labelledby="{{ id }}_label"{% endif %}
+        {%- for _name, _value in row_attr|filter((v, k) => k != 'class') %} {{ _name }}="{{ _value }}"{% endfor %}>
+        {%- if label is not same as(false) -%}
+        <span id="{{ id }}_label" class="{{ ('nowo-instance-settings-read-only__label ' ~ nowo_ui_class('form_label'))|trim }}">{{ label|trans(label_translation_parameters|default({}), translation_domain) }}</span>
+        {%- endif -%}
+        <p id="{{ id }}" class="nowo-instance-settings-read-only__value{{ read_only_empty ? ' nowo-instance-settings-read-only__value--empty' }}">{{ read_only_text.message is defined ? read_only_text|trans : read_only_text }}</p>
+        {{- form_help(form) -}}
+    </div>
+    {%- endif -%}
+{%- endblock -%}

@@ -32,6 +32,7 @@ use function str_ends_with;
 use function strlen;
 use function strtolower;
 use function substr;
+use function trim;
 
 /**
  * One field of a settings section: name, type, default, labels, validation and the secret / portable flags.
@@ -101,6 +102,10 @@ final readonly class SettingField
      * @param bool $expires 1.17: the secret carries an expiry date (date only, stored next to it in the opt-in
      *                      `instance_setting_secret_expiry` table, `expiring_secrets.enabled: true`). Only for secret
      *                      fields, default false: a field without it behaves exactly as before 1.17
+     * @param bool $readOnly 1.29: the admin form shows the value as text and never saves a posted one; application code
+     *                       still writes it ({@see self::withReadOnly()}). Not for secret nor image fields
+     * @param string|null $emptyText 1.29: translation key (section domain) shown while a read-only field is empty;
+     *                               null = the row is left out while it is empty
      */
     public function __construct(
         public string $name,
@@ -119,6 +124,8 @@ final readonly class SettingField
         ?string $group = null,
         public bool $revealable = false,
         public bool $expires = false,
+        public bool $readOnly = false,
+        public ?string $emptyText = null,
     ) {
         if (preg_match(self::NAME_PATTERN, $name) !== 1) {
             throw new InvalidArgumentException(sprintf('Invalid setting field name "%s": expected lower snake case matching %s.', $name, self::NAME_PATTERN));
@@ -134,6 +141,12 @@ final readonly class SettingField
         }
         if ($expires && !$secret) {
             throw new InvalidArgumentException(sprintf('Setting field "%s": only a secret field can carry an expiry date (expires).', $name));
+        }
+        if ($readOnly && ($secret || $type === SettingType::Image)) {
+            throw new InvalidArgumentException(sprintf('Setting field "%s": a secret or an image field cannot be read-only (a read-only field prints its value in the page).', $name));
+        }
+        if ($emptyText !== null && (!$readOnly || trim($emptyText) === '')) {
+            throw new InvalidArgumentException(sprintf('Setting field "%s": the empty text is a non-empty translation key of a read-only field.', $name));
         }
         if ($type === SettingType::Choice && $choices === []) {
             throw new InvalidArgumentException(sprintf('Setting field "%s": a choice field needs at least one choice.', $name));
@@ -314,7 +327,7 @@ final readonly class SettingField
      */
     public function notPortable(): self
     {
-        return new self($this->name, $this->type, $this->default, $this->label, $this->help, $this->required, $this->secret, false, $this->constraints, $this->choices, $this->formOptions, $this->visibleWhen, $this->image, $this->group, $this->revealable, $this->expires);
+        return new self($this->name, $this->type, $this->default, $this->label, $this->help, $this->required, $this->secret, false, $this->constraints, $this->choices, $this->formOptions, $this->visibleWhen, $this->image, $this->group, $this->revealable, $this->expires, $this->readOnly, $this->emptyText);
     }
 
     /**
@@ -324,7 +337,7 @@ final readonly class SettingField
      */
     public function withFormOptions(array $formOptions): self
     {
-        return new self($this->name, $this->type, $this->default, $this->label, $this->help, $this->required, $this->secret, $this->portable, $this->constraints, $this->choices, $formOptions + $this->formOptions, $this->visibleWhen, $this->image, $this->group, $this->revealable, $this->expires);
+        return new self($this->name, $this->type, $this->default, $this->label, $this->help, $this->required, $this->secret, $this->portable, $this->constraints, $this->choices, $formOptions + $this->formOptions, $this->visibleWhen, $this->image, $this->group, $this->revealable, $this->expires, $this->readOnly, $this->emptyText);
     }
 
     /**
@@ -497,7 +510,7 @@ final readonly class SettingField
             $values[] = $value;
         }
 
-        return new self($this->name, $this->type, $this->default, $this->label, $this->help, $this->required, $this->secret, $this->portable, $this->constraints, $this->choices, $this->formOptions, ['field' => $field, 'in' => $values], $this->image, $this->group, $this->revealable, $this->expires);
+        return new self($this->name, $this->type, $this->default, $this->label, $this->help, $this->required, $this->secret, $this->portable, $this->constraints, $this->choices, $this->formOptions, ['field' => $field, 'in' => $values], $this->image, $this->group, $this->revealable, $this->expires, $this->readOnly, $this->emptyText);
     }
 
     /**
@@ -509,7 +522,25 @@ final readonly class SettingField
      */
     public function withGroup(string $group): self
     {
-        return new self($this->name, $this->type, $this->default, $this->label, $this->help, $this->required, $this->secret, $this->portable, $this->constraints, $this->choices, $this->formOptions, $this->visibleWhen, $this->image, $group, $this->revealable, $this->expires);
+        return new self($this->name, $this->type, $this->default, $this->label, $this->help, $this->required, $this->secret, $this->portable, $this->constraints, $this->choices, $this->formOptions, $this->visibleWhen, $this->image, $group, $this->revealable, $this->expires, $this->readOnly, $this->emptyText);
+    }
+
+    /**
+     * Copy shown as text instead of an editable control (1.29), for a value the application fills itself (the workspace
+     * name a connection test found): the section page, an attached section and an embedded section print it with its
+     * label and help, and never save a value posted for it; an import skips it and an export leaves it out. Application
+     * code still writes it ({@see InstanceSettingsInterface::save()}, a seed). Not for a secret nor an image field, and
+     * it cannot control another field ({@see self::withVisibleWhen()}, {@see self::withPresetFrom()}): there is no input
+     * in the page to follow.
+     *
+     * `required` never blocks the save of the form: the field is not part of it.
+     *
+     * @param string|null $emptyText translation key (section domain) shown while the field has no value; null = the row
+     *                               is left out while it has none (a boolean always has one)
+     */
+    public function withReadOnly(?string $emptyText = null): self
+    {
+        return new self($this->name, $this->type, $this->default, $this->label, $this->help, $this->required, $this->secret, $this->portable, $this->constraints, $this->choices, $this->formOptions, $this->visibleWhen, $this->image, $this->group, $this->revealable, $this->expires, true, $emptyText);
     }
 
     /**
