@@ -3,6 +3,7 @@
 ## Table of contents
 
 - [Unreleased](#unreleased)
+- [To 1.29.0](#to-1290)
 - [To 1.28.0](#to-1280)
   - [Opt in: attached sections (`attached_sections`)](#opt-in-attached-sections-attached_sections)
   - [Opt in: env-locked fields (`SettingFallback::locked()`)](#opt-in-env-locked-fields-settingfallbacklocked)
@@ -65,6 +66,14 @@
   - [Breaking changes](#breaking-changes)
 
 ## Unreleased
+
+## To 1.29.0
+
+From **1.28.0**:
+
+```bash
+composer update nowo-tech/instance-settings-bundle
+```
 
 Nothing to do for most host applications. Check these points if you customised the section page:
 

@@ -6,6 +6,7 @@ All notable changes to this project are documented here. The format follows
 ## Table of contents
 
 - [[Unreleased]](#unreleased)
+- [[1.29.0] - 2027-01-01](#1290---2027-01-01)
 - [[1.28.0] - 2026-12-29](#1280---2026-12-29)
 - [[1.27.0] - 2026-12-28](#1270---2026-12-28)
 - [[1.26.0] - 2026-12-24](#1260---2026-12-24)
@@ -50,6 +51,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.29.0] - 2027-01-01
+
 ### Added
 
 - **Read-only fields (`SettingField::withReadOnly()`).** A value the application fills itself (a workspace name found by a
@@ -70,7 +73,7 @@ All notable changes to this project are documented here. The format follows
   could put "Replace the stored value" on the next row of the other column. The secret and those rows are now one group and
   one cell of the form, with and without subtabs, by markup and the bundle stylesheet only. The submitted names, ids and
   data attributes are the same. A secret without Replace nor an expiry date keeps its row
-  ([UPGRADING.md](UPGRADING.md#unreleased)).
+  ([UPGRADING.md](UPGRADING.md#to-1290)).
 
 ### Fixed
 
